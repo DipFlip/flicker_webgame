@@ -42,9 +42,14 @@ const AIMS = {
     const y = o.move(w.time + reach) > w.H / 2 ? w.H * 0.2 : w.H * 0.8;
     return Math.abs(o.move(w.time + reach) - w.H / 2) > w.H * 0.2 ? aimAt(w, s, y, w.W / 2, y, w.W * 0.66) : null;
   },
-  spill: (w, c, s) => {
-    const y = w.patches[0].y;
-    return aimAt(w, s, y, w.W / 2, y, w.W * 0.55);
+  spill: (w, c, s, m) => {
+    const y = w.H * m.scene.laneY;
+    return aimAt(w, s, y, w.W / 2, y, w.W * 0.66);
+  },
+  squeeze: (w, c, s, m) => aimAt(w, s, m.scene.gapY, w.W / 2, m.scene.gapY, w.W * 0.66),
+  boards: (w, c, s) => {
+    const from = w.mat(s), to = w.mat(s === 'L' ? 'R' : 'L');
+    return aimAt(w, s, (from.y0 + from.y1) / 2, (to.x0 + to.x1) / 2, (to.y0 + to.y1) / 2, w.W * 0.66);
   },
   change: (w, c, s) => {
     const y = w.H * (s === 'L' ? 0.25 : 0.75);
@@ -55,20 +60,38 @@ const AIMS = {
 for (const [name, size] of Object.entries(SCREENS)) {
   for (const level of LEVELS) {
     test(`${level.name} can be finished (${name})`, () => {
-      const { match, log } = play(level, size, { aim: AIMS[level.id], catchCoins: !level.stop });
-      assert.ok(match.over && match.misses <= 5, `${match.n}/${level.need}: ${log.filter((l) => l !== 'scene').join(', ')}`);
+      const tries = [];
+      for (let i = 0; i < 8; i++) {
+        const { log } = play(level, size, { aim: AIMS[level.id], catchCoins: !level.stop });
+        if (log.includes('finish')) return;
+        tries.push(log.filter((l) => l !== 'scene').join(', '));
+      }
+      assert.fail(tries.join('\n'));
     });
   }
 
-  test(`Rally reaches every table (${name})`, () => {
-    const { match, log } = play({ ...RALLY, holdTime: () => 9 }, size, {}, 200);
-    assert.ok(log.filter((l) => l === 'pass').length >= 5, `${match.n}: ${log.join()}`);
+  test(`every rally table can be passed (${name})`, () => {
+    for (let stage = 0; stage < 16; stage++) {
+      const level = { ...RALLY, need: 2, holdTime: () => 9, scene: (w, n, to, prev) => RALLY.scene(w, stage * 5 + n, to, prev) };
+      const aim = (w, c, s, m) => {
+        if (m.scene.gapY) return AIMS.squeeze(w, c, s, m);
+        if (m.scene.laneY) return AIMS.spill(w, c, s, m);
+        if (m.scene.mat) return AIMS.boards(w, c, s, m);
+        if (m.scene.rails) return AIMS.rail(w, c, s, m);
+        if (w.obstacles[0]?.move) return AIMS.saucer(w, c, s, m);
+        if (w.obstacles.length) { const y = (w.obstacles[0].y + w.obstacles[1].y) / 2; return aimAt(w, s, y, w.W / 2, y, w.W * 0.66); }
+        return straight(w, c, s);
+      };
+      const logs = [];
+      while (logs.length < 10 && !logs.at(-1)?.includes('finish')) logs.push(play(level, size, { aim }).log);
+      assert.ok(logs.at(-1).includes('finish'), `stage ${stage}: ${logs.join(' | ')}`);
+    }
   });
 }
 
 test('a coin nobody touches in a rally runs out of time', () => {
   const { match } = play(RALLY, SCREENS.landscape, { pause: 99 }, 5);
-  assert.equal(match.misses, 0, 'no clock on a fresh coin');
+  assert.ok(!match.over, 'no clock on a fresh coin');
   const late = play(RALLY, SCREENS.landscape, { aim: (w, c, s, m) => (m.n ? null : straight(w, c, s)) }, 60);
   assert.ok(late.log.includes('Too slow'));
 });
@@ -150,4 +173,9 @@ test('a curved swipe still slides straight', () => {
   const dir = Math.atan2(c.vy, c.vx);
   for (let i = 0; i < 20; i++) w.step(1 / 60);
   assert.ok(Math.abs(Math.atan2(c.vy, c.vx) - dir) < 1e-6);
+});
+
+test('one miss ends the attempt', () => {
+  const { log } = play(LEVELS[0], SCREENS.landscape, { aim: (w, c, s) => ({ y: w.H / 2, dir: s === 'L' ? 1.4 : 1.74, speed: 6000 }) });
+  assert.deepEqual(log.filter((l) => l !== 'scene'), ['Dropped']);
 });

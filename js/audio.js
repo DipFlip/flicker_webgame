@@ -93,6 +93,7 @@ export const play = {
     let t = 0.3, gap = 0.19;
     for (let i = 0; i < 9; i++) { ping(2050 + (i % 2) * 140, 0.13 * 0.8 ** i, 0.2, t); t += gap; gap *= 0.74; }
   },
+  splash() { if (ready()) { burst(500, 0.5, 0.18, 0, 0.7); burst(1500, 0.2, 0.12, 0.05); tone(300, 0.2, 0.15, 0.02, 110); } },
   foul() { if (ready()) tone(220, 0.22, 0.22, 0, 130); },
   win() { if (ready()) [0, 4, 7, 12].forEach((s, i) => ping(784 * 2 ** (s / 12), 0.13, 0.7, i * 0.09)); },
 };

@@ -37,8 +37,8 @@ function boomerang(g, x, y, s, a) {
   g.restore();
 }
 
-// Floor, table, place mats. `box` is the table rectangle on screen.
-export function drawRoom(vw, vh, dpr, box, matW, rails) {
+// Floor and table. `box` is the table rectangle on screen.
+export function drawRoom(vw, vh, dpr, box, rails) {
   return bitmap(vw, vh, dpr, (g) => {
     const tile = 46;
     for (let y = 0; y * tile < vh; y++) for (let x = 0; x * tile < vw; x++) {
@@ -66,21 +66,6 @@ export function drawRoom(vw, vh, dpr, box, matW, rails) {
       g.strokeStyle = ['#5fb5a4', '#e58b78', '#e0b04c', '#eefaf2'][Math.floor(rnd() * 4)];
       boomerang(g, x + (i + rnd() * 0.7) * step, y + (j + rnd() * 0.7) * step, 11 + rnd() * 6, rnd() * TAU);
     }
-    for (const mx of [x, x + w - matW]) {
-      const m = 6;
-      g.save();
-      g.shadowColor = '#17393b55';
-      g.shadowBlur = 5 * dpr;
-      g.shadowOffsetY = 1.5 * dpr;
-      g.fillStyle = '#fffaf0';
-      g.beginPath(); g.roundRect(mx + m, y + m, matW - m * 2, h - m * 2, 5); g.fill();
-      g.restore();
-      g.strokeStyle = '#d5473d';
-      g.lineWidth = 4;
-      g.strokeRect(mx + m + 9, y + m + 9, matW - m * 2 - 18, h - m * 2 - 18);
-      g.lineWidth = 1.2;
-      g.strokeRect(mx + m + 15, y + m + 15, matW - m * 2 - 30, h - m * 2 - 30);
-    }
     if (rails) for (const ry of [y, y + h - 7]) {
       const r = g.createLinearGradient(0, ry, 0, ry + 7);
       r.addColorStop(0, '#fff'); r.addColorStop(0.5, '#75898d'); r.addColorStop(1, '#dfe8e9');
@@ -89,6 +74,19 @@ export function drawRoom(vw, vh, dpr, box, matW, rails) {
     }
     g.restore();
   });
+}
+
+// `m` is a mat's rectangle {x0, x1, y0, y1}.
+export function drawMat(g, m) {
+  const x = m.x0 + 6, y = m.y0 + 6, w = m.x1 - m.x0 - 12, h = m.y1 - m.y0 - 12;
+  const sheet = (dy, color) => { g.fillStyle = color; g.beginPath(); g.roundRect(x, y + dy, w, h, 5); g.fill(); };
+  sheet(3, '#17393b38');
+  sheet(0, '#fffaf0');
+  g.strokeStyle = '#d5473d';
+  g.lineWidth = 4;
+  g.strokeRect(x + 9, y + 9, w - 18, h - 18);
+  g.lineWidth = 1.2;
+  g.strokeRect(x + 15, y + 15, w - 30, h - 30);
 }
 
 export function makeCoin(R, dpr) {
@@ -173,28 +171,18 @@ export function drawCoaster(g, t, pop) {
 export function drawPatch(g, p) {
   g.save();
   g.translate(p.x, p.y);
-  if (p.kind === 'coffee') {
-    const blob = (r) => {
-      g.beginPath();
-      for (let i = 0; i <= 40; i++) {
-        const a = (i / 40) * TAU, q = r * (1 + 0.05 * Math.sin(a * 3 + 1) + 0.035 * Math.sin(a * 5));
-        g.lineTo(Math.cos(a) * q, Math.sin(a) * q);
-      }
-      g.closePath();
-    };
-    g.fillStyle = '#5b2f16d8'; blob(p.r); g.fill();
-    g.strokeStyle = '#3d1d0bcc'; g.lineWidth = 2.5; g.stroke();
-    g.strokeStyle = '#ffffff70'; g.lineWidth = 4; g.lineCap = 'round';
-    g.beginPath(); g.arc(0, 0, p.r * 0.78, 3.5, 4.4); g.stroke();
-  } else {
-    const rnd = seeded(5);
-    for (let i = 0; i < 260; i++) {
-      const a = rnd() * TAU, q = Math.sqrt(rnd()) * p.r, s = 1.4 + rnd() * 2.2;
-      const x = Math.cos(a) * q, y = Math.sin(a) * q;
-      g.fillStyle = '#17393b40'; g.fillRect(x + 0.8, y + 1.2, s, s);
-      g.fillStyle = '#fff'; g.fillRect(x, y, s, s);
+  const blob = (r) => {
+    g.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const a = (i / 40) * TAU, q = r * (1 + 0.05 * Math.sin(a * 3 + 1) + 0.035 * Math.sin(a * 5));
+      g.lineTo(Math.cos(a) * q, Math.sin(a) * q);
     }
-  }
+    g.closePath();
+  };
+  g.fillStyle = '#5b2f16d8'; blob(p.r); g.fill();
+  g.strokeStyle = '#3d1d0bcc'; g.lineWidth = 2.5; g.stroke();
+  g.strokeStyle = '#ffffff70'; g.lineWidth = 4; g.lineCap = 'round';
+  g.beginPath(); g.arc(0, 0, p.r * 0.78, 3.5, 4.4); g.stroke();
   g.restore();
 }
 
@@ -261,11 +249,13 @@ export function drawFinger(g, f, ghost) {
   g.stroke();
 }
 
-export function drawClock(g, c, R, left) {
-  g.strokeStyle = left < 0.35 ? '#c8322b' : INK;
-  g.lineWidth = 5;
+// A bar at the top of the table, clear of both hands.
+export function drawClock(g, W, left) {
+  const w = W * 0.16, y = 18;
   g.lineCap = 'round';
-  g.beginPath();
-  g.arc(c.x, c.y, R + 11, -Math.PI / 2, -Math.PI / 2 + TAU * left);
-  g.stroke();
+  for (const [share, color, width] of [[1, '#fffaf0', 14], [left, left < 0.35 ? '#c8322b' : INK, 8]]) {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.beginPath(); g.moveTo(W / 2 - w / 2, y); g.lineTo(W / 2 - w / 2 + w * share, y); g.stroke();
+  }
 }

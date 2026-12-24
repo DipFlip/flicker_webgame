@@ -8,7 +8,7 @@ A two-finger dexterity game for phones. Flick a coin across a diner table with o
 
 The table has a raised rim that stops all but wild shots, and the mats slow an arriving coin.
 
-There is an endless rally and 12 skill tests. A miss never ends the game: it breaks your run in a rally, and costs rating in a skill test.
+There is an endless rally and 14 skill tests. One miss ends the attempt and the table is laid again straight away.
 
 ## Run it
 

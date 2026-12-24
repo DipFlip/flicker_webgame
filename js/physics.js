@@ -43,22 +43,32 @@ export class World {
     return this.minFlick + (this.maxSpeed - this.minFlick) * (1 - Math.exp(-(v - soft) / (1300 * this.scale)));
   }
 
-  // obstacles: circles {x,y,r,move?}, rails: bounce off top/bottom edges, patches: {x,y,r,mu}
-  setScene({ obstacles = [], rails = false, patches = [] }) {
+  // obstacles: circles {x,y,r,move?}, rails: bounce off top/bottom edges, patches: puddles {x,y,r},
+  // mats: {L, R}, each {w, h, y} as shares of the table; a missing one is full size
+  setScene({ obstacles = [], rails = false, patches = [], mats = {} }) {
+    this.mats = mats;
     this.obstacles = obstacles;
     this.rails = rails;
     this.patches = patches;
   }
 
-  sideOf(x, slack = 0) {
-    if (x < this.matW + slack) return 'L';
-    if (x > this.W - this.matW - slack) return 'R';
-    return null;
+  mat(side) {
+    const { w = 0.28, h = 1, y = 0.5 } = this.mats[side] ?? {};
+    const mw = w * this.W;
+    return { x0: side === 'L' ? 0 : this.W - mw, x1: side === 'L' ? mw : this.W, y0: (y - h / 2) * this.H, y1: (y + h / 2) * this.H };
   }
 
-  addCoin(side, y = this.H / 2) {
+  // Which mat is this spot on? Without y, only the distance from the table's end counts.
+  sideOf(x, slack = 0, y = null) {
+    const side = x < this.W / 2 ? 'L' : 'R', m = this.mat(side);
+    const across = side === 'L' ? x < m.x1 + slack : x > m.x0 - slack;
+    return across && (y === null || (y > m.y0 - slack && y < m.y1 + slack)) ? side : null;
+  }
+
+  addCoin(side) {
+    const m = this.mat(side);
     const c = {
-      x: side === 'L' ? this.matW * 0.5 : this.W - this.matW * 0.5, y,
+      x: (m.x0 + m.x1) / 2, y: (m.y0 + m.y1) / 2,
       vx: 0, vy: 0, angle: 0, spin: 0,
       state: 'idle', held: null, from: null, crossY: null, railHits: 0, rimHits: 0, clinks: 0, hop: false,
       fall: 0, born: this.time, since: this.time, hist: [],
@@ -75,7 +85,7 @@ export class World {
   // ---- fingers -------------------------------------------------------------
 
   fingerDown(id, x, y, t) {
-    const side = this.sideOf(x, 10);
+    const side = this.sideOf(x, 12, y);
     if (!side) { this.emit('nohands', { x, y }); return; }
     const f = { id, side, x, y, tx: x, ty: y, vx: 0, vy: 0, coin: null, samples: [{ x, y, t }] };
     this.fingers.set(id, f);
@@ -85,7 +95,7 @@ export class World {
       if (c.held || c.state === 'fall') continue;
       const spots = [c, ...c.hist.filter((h) => this.time - h.t <= LOOKBACK)];
       for (const s of spots) {
-        if (!this.sideOf(s.x, this.R * 0.6)) continue;
+        if (!this.sideOf(s.x, this.R * 0.6, s.y)) continue;
         const d = Math.hypot(s.x - x, s.y - y);
         if (d < bestD) { best = c; bestD = d; at = s; }
       }
@@ -190,9 +200,9 @@ export class World {
   }
 
   stepHeld(c, h) {
-    const f = c.held, k = 1 - Math.exp(-h * 60);
+    const f = c.held, k = 1 - Math.exp(-h * 60), m = this.mat(f.side);
     c.x += (clamp(f.x + f.gx, this.R, this.W - this.R) - c.x) * k;
-    c.y += (clamp(f.y + f.gy, this.R, this.H - this.R) - c.y) * k;
+    c.y += (clamp(f.y + f.gy, Math.max(this.R, m.y0), Math.min(this.H - this.R, m.y1)) - c.y) * k;
     // Hands stay on their own mat: past its edge the coin slips out from under the finger.
     if (this.sideOf(c.x, this.R * 0.3) !== f.side) this.release(f, f.samples[f.samples.length - 1].t);
   }
@@ -209,9 +219,12 @@ export class World {
 
     const v = Math.hypot(c.vx, c.vy);
     if (v > 0) {
-      const side = this.sideOf(c.x);
+      const side = this.sideOf(c.x, 0, c.y);
       let mu = side && c.from && side !== c.from ? MAT_GRIP : 1;
-      for (const p of this.patches) if (Math.hypot(c.x - p.x, c.y - p.y) < p.r) mu = p.mu;
+      for (const p of this.patches) if (Math.hypot(c.x - p.x, c.y - p.y) < p.r * 0.95) {
+        mu = 14;
+        if (c.wet !== p) { c.wet = p; this.emit('splash', { coin: c }); }
+      }
       const v2 = Math.max(0, v - this.friction * mu * h);
       c.vx *= v2 / v;
       c.vy *= v2 / v;
@@ -230,7 +243,7 @@ export class World {
         c.state = 'idle';
         c.spin = 0;
         c.since = this.time;
-        this.emit('stop', { coin: c, side: this.sideOf(c.x, this.R * 0.6), from: c.from });
+        this.emit('stop', { coin: c, side: this.sideOf(c.x, this.R * 0.6, c.y), from: c.from });
       }
     }
     if (c.x < 0 || c.x > this.W || c.y < 0 || c.y > this.H) {

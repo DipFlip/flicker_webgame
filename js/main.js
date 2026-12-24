@@ -22,6 +22,8 @@ let screen = 'menu', level = DEMO, world, match, bot;
 let view = { w: 0, h: 0, dpr: 1 }, box = { x: 0, y: 0, w: 1, h: 1 };
 let room, coinArt, sceneAt = 0;
 let effects = [];
+let shown = {}; // mats as drawn, easing towards their real size
+let lastRun = ''; // how the previous rally went, shown until the next flick
 
 const pips = (n, of) => Array.from({ length: of }, (_, i) => `<i class="pip${i < n ? ' on' : ''}"></i>`).join('');
 const rating = (n) => `<span class="rating" role="img" aria-label="${n} of 3">${pips(n, 3)}</span>`;
@@ -76,24 +78,31 @@ function layout() {
 
 function redraw() {
   if (!world) return;
-  room = art.drawRoom(view.w, view.h, view.dpr, box, world.matW, world.rails);
+  room = art.drawRoom(view.w, view.h, view.dpr, box, world.rails);
   if (coinArt?.R !== world.R || coinArt.dpr !== view.dpr) coinArt = { ...art.makeCoin(world.R, view.dpr), dpr: view.dpr };
 }
 
 // ---- rounds ----------------------------------------------------------------
 
-function start(next) {
+function start(next, note = '') {
   level = next;
+  lastRun = note;
   screen = next === DEMO ? 'menu' : 'play';
   document.body.dataset.screen = screen;
-  effects = [];
   world = match = null;
   layout();
+  deal();
+  if (screen === 'menu') renderMenu();
+}
+
+function deal() {
+  effects = [];
+  shown = {};
+  match = null;
   world = new World(box.w, box.h, onWorld);
   match = new Match(world, level, onMatch);
   bot = level === DEMO ? new Bot(world, { sloppy: 16, pause: 0.5 }) : null;
   redraw();
-  if (screen === 'menu') renderMenu();
 }
 
 function renderMenu() {
@@ -107,7 +116,8 @@ function hint() {
   let text = '';
   if (screen === 'play' && !match.over && !match.n) {
     const c = world.coins[0], learning = level.id === 'first' || (level.rally && !store.run);
-    if (!learning) text = match.startedAt === null ? level.goal ?? '' : '';
+    if (lastRun && match.startedAt === null) text = lastRun;
+    else if (!learning) text = match.startedAt === null ? level.goal ?? '' : '';
     else if (c?.state === 'slide' && c.from) text = 'Press it with your other finger';
     else if (c?.state === 'held') text = 'Swipe across and let go';
     else if (c?.state === 'idle') text = 'Put a finger on the coin';
@@ -144,9 +154,20 @@ function finished({ stars }) {
     if (stars > (store.stars[level.id] || 0)) { store.stars[level.id] = stars; store.save(); }
     const next = LEVELS[LEVELS.indexOf(level) + 1];
     const how = level.times ? `${round.elapsed.toFixed(1)} seconds. Three coins for ${level.times[0]} or less.`
-      : round.misses ? `${round.misses} ${round.misses === 1 ? 'miss' : 'misses'}. Three coins for none.` : 'Not a single miss.';
+      : `${round.perfects} of ${level.need} perfect.${stars < 3 ? ` Three coins for ${round.perfectsFor(3)}.` : ''}`;
     panel(level.name, how, next ? [['Next', () => start(next)], again, menu] : [again, menu], stars);
   }, 700);
+}
+
+// One miss and the table is laid again, ready to go.
+function failed() {
+  const round = match, best = store.run || 0;
+  setTimeout(() => {
+    if (match !== round || screen === 'panel') return;
+    if (level === DEMO) { deal(); return; }
+    if (level.rally && round.n > best) { store.run = round.n; store.save(); }
+    start(level, !level.rally || !round.n ? '' : round.n > best ? `Run of ${round.n}. Your best yet` : `Run of ${round.n}. Best is ${best}`);
+  }, 900);
 }
 
 // ---- events from the simulation ---------------------------------------------
@@ -160,9 +181,10 @@ function onWorld(type, e) {
   else if (type === 'grab') play.press();
   else if (type === 'clink') { play.clink(e.kind, e.hit); if (e.hit > 100) spark(e.x, e.y, '#fff', 5); }
   else if (type === 'drop') play.floor();
+  else if (type === 'splash') { play.splash(); spark(e.coin.x, e.coin.y, '#5b2f16', 22); }
   else if (type === 'block') play.clink('mug', e.hit * 0.3);
-  else if (type === 'squirt') { play.press(); say('Only the rim', e.x, e.y); }
-  else if (type === 'nohands') say('Hands on the mats', e.x, e.y);
+  else if (type === 'squirt') { play.press(); say('Only the rim'); }
+  else if (type === 'nohands') say('Hands on the mats');
 }
 
 function onMatch(type, e) {
@@ -178,28 +200,28 @@ function onMatch(type, e) {
     ring(e.coin, e.quality === 'perfect' ? '#d99a1c' : '#2f8f86');
     if (e.quality === 'perfect') spark(e.coin.x, e.coin.y, '#eab23a', 12);
   }
+  if (type === 'fail') failed();
   if (!inPlay()) return;
   if (type === 'pass') {
     play.catch(e.quality, e.streak);
     buzz(e.quality === 'perfect' ? [12, 30, 18] : 12);
     const word = { perfect: 'Perfect', good: 'Good', rim: 'Just' }[e.quality];
-    if (level.rally && match.run > (store.run || 0)) { store.run = match.run; store.save(); }
-    say(level.rally ? word : `${word} ${match.n}/${level.need}`, e.coin.x, e.coin.y, e.quality === 'perfect');
-  } else if (type === 'foul' || type === 'lost') {
+    say(level.rally ? word : `${word} ${match.n}/${level.need}`);
+  } else if (type === 'fail') {
     play.foul();
     buzz(40);
-    const run = level.rally && e.run >= 5 && (e.run === store.run ? `Best run: ${e.run}` : `Run of ${e.run}`);
-    say(run || e.text, box.w / 2, box.h / 2, true, '#c8322b');
-  } else if (type === 'note') say(e.text, box.w / 2, box.h / 2, true);
+    say(e.text, '#c8322b');
+  } else if (type === 'note') say(e.text);
   else if (type === 'finish') { play.win(); finished(e); }
 }
 
 // ---- effects ----------------------------------------------------------------
 
 const now = () => performance.now() / 1000;
-const say = (text, x, y, big, color = '#17393b') => {
+// Words appear between the mats, never under a hand.
+const say = (text, color = '#17393b') => {
   effects = effects.filter((f) => f.kind !== 'say');
-  effects.push({ kind: 'say', text, x, y, big, color, t: now(), life: big ? 1 : 0.8 });
+  effects.push({ kind: 'say', text, color, t: now(), life: 0.9 });
 };
 const ring = (c, color) => effects.push({ kind: 'ring', x: c.x, y: c.y, color, t: now(), life: 0.4 });
 function spark(x, y, color, n) {
@@ -222,13 +244,9 @@ function drawEffects(t) {
       g.fillStyle = f.color;
       g.beginPath(); g.arc(f.x + f.vx * out * 0.35, f.y + f.vy * out * 0.35, 3.2 * (1 - k), 0, 7); g.fill();
     } else {
-      const size = f.big ? 32 : 25, pop = k < 0.12 ? 0.7 + k * 2.5 : 1;
-      g.font = `${size * pop}px Shrikhand, serif`;
+      const pop = k < 0.12 ? 0.7 + k * 2.5 : 1, x = box.w / 2, y = 72;
+      g.font = `${Math.min(32, box.w * 0.06) * pop}px Shrikhand, serif`;
       g.textAlign = 'center';
-      const half = g.measureText(f.text).width / 2 + 8;
-      const x = Math.max(half, Math.min(box.w - half, f.x));
-      let y = f.y - (f.y > box.h * 0.4 ? world.R + 24 : -world.R - 44);
-      if (f.x === box.w / 2) y = f.y + 10;
       g.lineWidth = 7;
       g.lineJoin = 'round';
       g.strokeStyle = '#fffaf0';
@@ -261,8 +279,14 @@ function draw() {
   g.setTransform(view.dpr, 0, 0, view.dpr, box.x * view.dpr, box.y * view.dpr);
   const s = match.scene, age = world.time - sceneAt;
   const pop = Math.min(1, age / 0.18), bounce = pop < 1 ? pop * (1.6 - 0.6 * pop) : 1;
+  let clock = null;
   const falling = world.coins.filter((c) => c.state === 'fall');
 
+  for (const side of ['L', 'R']) {
+    const m = world.mat(side), was = shown[side] ??= { ...m };
+    for (const k in m) was[k] += (m[k] - was[k]) * 0.2;
+    art.drawMat(g, was);
+  }
   for (const p of world.patches) art.drawPatch(g, p);
   if (s.coaster) art.drawCoaster(g, s.coaster, bounce);
   for (const c of world.coins) trail(c);
@@ -271,7 +295,7 @@ function draw() {
     const k = Math.min(1, (world.time - c.born) / 0.22);
     art.drawCoin(g, coinArt, c, (1 - k) * 24, 1 + (1 - k) * 0.5, k);
     const left = match.clock(c);
-    if (left !== null) art.drawClock(g, c, world.R, left);
+    if (left !== null) clock = left;
   }
   for (const c of falling) {
     const k = Math.min(1, c.fall / 0.5);
@@ -280,6 +304,7 @@ function draw() {
   for (const o of world.obstacles) art.drawObstacle(g, o, o.move ? 1 : bounce);
   if (s.napkin) art.drawNapkin(g, world.matW + 2, world.W - world.matW * 2 - 4, world.H, pop);
   for (const f of world.fingers.values()) art.drawFinger(g, f, !!bot);
+  if (clock !== null) art.drawClock(g, world.W, clock);
   drawEffects(now());
 }
 

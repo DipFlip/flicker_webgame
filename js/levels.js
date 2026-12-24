@@ -1,4 +1,5 @@
-// Each level: need = passes to finish, scene(w, n, to) builds the table for pass n heading to side `to`,
+// Each level: need = passes to finish, scene(w, n, to) builds the table for pass n heading to side `to`
+// (`mat` in it resizes the receiving mat),
 // check(coin, w, scene) returns a complaint when a catch doesn't count, or nothing when it does.
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -20,6 +21,36 @@ function gate(w, y, gap) {
 }
 const throughGate = (c, w, s) =>
   (c.crossY === null || Math.abs(c.crossY - s.gate.y) > s.gate.gap / 2 ? 'Around the gate' : null);
+
+// A row of crockery right across the table with one gap in it.
+function wall(w, y, gap) {
+  const obstacles = [], sizes = [['salt', 0.75], ['cup', 1.25], ['pepper', 0.75], ['saucer', 1]];
+  for (const dir of [-1, 1]) {
+    let edge = y + (dir * gap) / 2;
+    // Fill up to the table's edge, or until what's left is too narrow for a coin.
+    for (let i = dir > 0 ? 2 : 0; ; i++) {
+      const room = dir > 0 ? w.H - edge : edge;
+      if (room < w.R * 1.8) break;
+      const [kind, k] = sizes[i % sizes.length], r = Math.min(w.R * k, room / 2);
+      obstacles.push({ kind, x: w.W / 2, y: edge + dir * r, r });
+      edge += dir * (r * 2 + 3);
+    }
+  }
+  return { gapY: y, obstacles };
+}
+
+// A receiving mat shrunk by t = 0 (nearly full) to 1 (about a third of the height), somewhere along the edge.
+function smallMat(t) {
+  const h = 0.8 - 0.45 * t;
+  return { w: 0.27 - 0.09 * t, h, y: rand(h / 2 + 0.02, 0.98 - h / 2) };
+}
+
+// Puddles with a dry lane beside or, when there are two, between them.
+function puddles(w, n, two) {
+  const r = Math.min(w.H * 0.27, w.W * 0.2), at = (y) => ({ kind: 'coffee', x: w.W / 2, y: w.H * y, r });
+  if (two) return { laneY: 0.5, patches: [at(0.1), at(0.9)] };
+  return n % 2 ? { laneY: 0.76, patches: [at(0.3)] } : { laneY: 0.24, patches: [at(0.7)] };
+}
 
 function slider(w, r, speed) {
   const mid = w.H / 2, amp = w.H / 2 - r;
@@ -62,16 +93,16 @@ export const LEVELS = [
     check: (c) => (c.railHits ? null : 'Use the rail'),
   },
   {
-    id: 'spill', name: 'Coffee spill', goal: 'Coffee is slippery, sugar is not', need: 6,
-    scene: (w, n) => {
-      const a = n % 2 ? 0.3 : 0.7;
-      return {
-        patches: [
-          { kind: 'coffee', x: w.W * 0.5, y: w.H * a, r: w.H * 0.25, mu: 0.05 },
-          { kind: 'sugar', x: w.W * 0.5, y: w.H * (1 - a), r: w.H * 0.25, mu: 3.2 },
-        ],
-      };
-    },
+    id: 'spill', name: 'Coffee spill', goal: 'Keep the coin out of the coffee', need: 6,
+    scene: (w, n) => puddles(w, n, n >= 3),
+  },
+  {
+    id: 'boards', name: 'Small plates', goal: 'Hit the mat. It keeps shrinking', need: 6,
+    scene: (w, n) => ({ mat: smallMat(n / 5) }),
+  },
+  {
+    id: 'squeeze', name: 'Tight squeeze', goal: 'Find the gap', need: 6,
+    scene: (w, n) => wall(w, w.H * rand(0.3, 0.7), w.R * (4.2 - n * 0.24)),
   },
   {
     id: 'saucer', name: 'Busy waiter', goal: 'Get it past the moving saucer', need: 6,
@@ -83,10 +114,10 @@ export const LEVELS = [
   {
     id: 'centre', name: 'Dead centre', goal: 'Press right in the middle of the coin', need: 5,
     scene: () => ({}),
-    check: (c) => (c.offset < 0.6 ? null : 'Not quite the middle'),
+    check: (c) => (c.offset < 0.7 ? null : 'Not quite the middle'),
   },
   {
-    id: 'change', name: 'Loose change', goal: 'Keep two coins going', need: 12, coins: 2,
+    id: 'change', name: 'Loose change', goal: 'Keep two coins going', need: 8, coins: 2,
     scene: () => ({}),
   },
   {
@@ -107,17 +138,16 @@ export const RALLY = {
   scene: (w, n, to, prev) => {
     const stage = Math.floor(n / 5);
     if (stage === 0) return {};
-    const kind = (stage - 1) % 5, hard = Math.min(1, stage / 10);
-    if (kind === 0) {
-      const g = gate(w, w.H * rand(0.36, 0.64), w.R * (5.4 - hard * 1.8));
-      return { obstacles: g.obstacles };
-    }
-    if (kind === 1) return { napkin: true };
-    if (kind === 2) {
-      return prev?.stage === stage ? prev
+    const kind = (stage - 1) % 7, hard = Math.min(1, stage / 12);
+    if (kind === 0) return { obstacles: gate(w, w.H * rand(0.36, 0.64), w.R * (4.8 - hard * 1.8)).obstacles };
+    if (kind === 1) return { mat: smallMat(0.2 + hard * 0.8) };
+    if (kind === 2) return puddles(w, n, stage > 7);
+    if (kind === 3) {
+      return prev?.stage === stage ? { stage, obstacles: prev.obstacles }
         : { stage, obstacles: [slider(w, w.H * 0.15, 1.1 + hard * 1.4)] };
     }
-    if (kind === 3) return { patches: [{ kind: 'coffee', x: w.W / 2, y: w.H * rand(0.35, 0.65), r: w.H * 0.28, mu: 0.05 }] };
+    if (kind === 4) return wall(w, w.H * rand(0.3, 0.7), w.R * (4.4 - hard * 1.4));
+    if (kind === 5) return { napkin: true };
     return { rails: true, obstacles: [cup(w, w.W / 2, w.H * rand(0.4, 0.6), w.H * (0.15 + hard * 0.05))] };
   },
 };

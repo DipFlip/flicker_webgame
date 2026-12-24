@@ -16,12 +16,12 @@ export class Bot {
       const job = this.jobs.get(c);
       if (c.state === 'fall') { this.drop(c); continue; }
       if (job) { this.advance(c, job); continue; }
-      if (c.state === 'idle' && w.sideOf(c.x, w.R * 0.6) && w.time - c.since > 0.25) {
+      if (c.state === 'idle' && w.sideOf(c.x, w.R * 0.6, c.y) && w.time - c.since > 0.25) {
         this.grab(c, c.x, c.y);
       } else if (this.catchCoins && c.state === 'slide' && c.from) {
         const to = c.from === 'L' ? 'R' : 'L';
-        const edge = to === 'R' ? c.x - (w.W - w.matW) : w.matW - c.x;
-        if (edge > w.matW * 0.35) {
+        const m = w.mat(to), edge = to === 'R' ? c.x - m.x0 : m.x1 - c.x;
+        if (w.sideOf(c.x, w.R * 0.4, c.y) === to && edge > (m.x1 - m.x0) * 0.35) {
           const s = this.sloppy;
           this.grab(c, c.x + (Math.random() - 0.5) * s, c.y + (Math.random() - 0.5) * s);
         }

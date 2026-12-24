@@ -1,5 +1,5 @@
 // The rules of one round: counts passes and judges catches. No DOM.
-// A miss never ends a round: it costs rating in a skill test, and the current run in a rally.
+// One miss ends it.
 
 const other = (s) => (s === 'L' ? 'R' : 'L');
 
@@ -7,13 +7,12 @@ export class Match {
   constructor(world, level, emit = () => {}) {
     Object.assign(this, { world, level, emit });
     this.n = 0;
-    this.misses = 0;
-    this.run = 0;
+    this.perfects = 0;
+    this.mats = {};
     this.streak = 0;
     this.over = false;
     this.startedAt = null;
     this.endedAt = null;
-    this.respawns = [];
     this.to = 'R';
     world.coins = [];
     this.build();
@@ -22,7 +21,10 @@ export class Match {
   }
 
   build() {
-    this.scene = { ...this.level.scene(this.world, this.n, this.to, this.scene) };
+    const scene = { ...this.level.scene(this.world, this.n, this.to, this.scene) };
+    // Only the receiving mat changes; the coin is still lying on the other one.
+    this.mats = scene.mat ? { ...this.mats, [this.to]: scene.mat } : {};
+    this.scene = { ...scene, mats: this.mats };
     this.world.setScene(this.scene);
     this.emit('scene', this.scene);
   }
@@ -53,16 +55,17 @@ export class Match {
       e.coin.waitFrom = null;
     } else if (type === 'grab') this.onGrab(e);
     else if (type === 'stop') this.onStop(e);
-    else if (type === 'drop') this.lose(e.coin, 'Dropped');
+    else if (type === 'drop') this.fail('Dropped');
+    else if (type === 'splash') this.fail('In the coffee');
   }
 
   onGrab({ coin, side, from, wasMoving, offset, x, y }) {
     if (from) coin.waitFrom ??= this.world.time;
     if (!from || from === side) { this.solo(side); return; }
-    if (this.level.stop) { this.foul(coin, 'Let it stop by itself'); this.solo(side); return; }
+    if (this.level.stop) { this.fail('Let it stop by itself'); return; }
     if (!wasMoving) { this.emit('note', { coin, text: 'Catch it while it moves' }); this.solo(side); return; }
     const reason = this.level.check?.({ ...coin, x, y, offset }, this.world, this.scene);
-    if (reason) { this.foul(coin, reason); this.solo(side); return; }
+    if (reason) { this.fail(reason); return; }
     this.success(coin, side, offset < 0.6 ? 'perfect' : offset < 1.15 ? 'good' : 'rim');
   }
 
@@ -71,60 +74,38 @@ export class Match {
   }
 
   onStop({ coin, side, from }) {
-    if (!side) { this.lose(coin, 'Out of reach'); return; }
+    if (!side) { this.fail('Out of reach'); return; }
     if (from) coin.waitFrom ??= this.world.time;
     if (!this.level.stop || !from || side === from) return;
     coin.from = null;
     const t = this.scene.coaster, d = Math.hypot(coin.x - t.x, coin.y - t.y);
-    if (d > t.r) { this.foul(coin, 'Off the coaster'); this.solo(side); return; }
+    if (d > t.r) { this.fail('Off the coaster'); return; }
     this.success(coin, side, d < t.r * 0.3 ? 'perfect' : 'good');
   }
 
   success(coin, side, quality) {
     this.n++;
     this.streak = quality === 'perfect' ? this.streak + 1 : 0;
-    this.run++;
+    if (quality === 'perfect') this.perfects++;
     this.emit('pass', { coin, quality, streak: this.streak });
     if (this.n >= this.level.need) { this.finish(); return; }
     if (this.level.coins !== 2) this.ready(side, true);
   }
 
-  foul(coin, text) {
-    this.misses++;
-    this.streak = 0;
-    this.emit('foul', { coin, text });
-  }
-
-  lose(coin, text) {
-    this.misses++;
-    this.streak = 0;
-    this.emit('lost', { coin, text, run: this.run });
-    this.run = 0;
-    if (this.level.rally) this.n = Math.max(0, Math.floor(this.n / 5) - 1) * 5; // back to an easier table
-    let side = coin.from ?? this.world.sideOf(coin.x) ?? other(this.to);
-    if (this.level.coins === 2) {
-      const mate = this.world.coins.find((c) => c !== coin && c.state !== 'fall');
-      if (mate && mate.state !== 'slide') side = other(this.world.sideOf(mate.x) ?? 'L');
-    }
-    this.respawns.push({ coin, side, at: this.world.time + 0.75 });
+  fail(text) {
+    this.over = true;
+    this.endedAt = this.world.time;
+    this.emit('fail', { text });
   }
 
   update() {
-    if (this.over) return;
-    for (const r of this.respawns.filter((q) => q.at <= this.world.time)) {
-      this.world.removeCoin(r.coin);
-      this.world.addCoin(r.side);
-      if (this.level.rally) this.ready(r.side, true); else this.solo(r.side);
-      this.emit('respawn', { side: r.side });
-    }
-    this.respawns = this.respawns.filter((q) => q.at > this.world.time);
-    if (this.level.rally) for (const c of this.world.coins) {
-      if (this.clock(c) !== 0 || this.respawns.some((r) => r.coin === c)) continue;
-      const side = this.world.sideOf(c.x, this.world.R) ?? 'L';
+    if (this.over || !this.level.rally) return;
+    for (const c of this.world.coins) {
+      if (this.clock(c) !== 0) continue;
       if (c.held) c.held.coin = null;
-      c.held = null;
-      Object.assign(c, { from: side, state: 'fall', fall: 0, vx: 0, vy: 0 });
-      this.lose(c, 'Too slow');
+      Object.assign(c, { held: null, state: 'fall', fall: 0, vx: 0, vy: 0 });
+      this.fail('Too slow');
+      return;
     }
   }
 
@@ -137,6 +118,10 @@ export class Match {
   stars() {
     const t = this.level.times;
     if (t) return this.elapsed <= t[0] ? 3 : this.elapsed <= t[1] ? 2 : 1;
-    return this.misses === 0 ? 3 : this.misses <= 2 ? 2 : 1;
+    return this.perfects >= this.perfectsFor(3) ? 3 : this.perfects >= this.perfectsFor(2) ? 2 : 1;
+  }
+
+  perfectsFor(stars) {
+    return Math.ceil(this.level.need * (stars === 3 ? 0.8 : 0.4));
   }
 }
