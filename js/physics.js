@@ -1,9 +1,10 @@
 // Coin-on-a-table simulation. No DOM in here, so it also runs under Node (see tests/).
 // Units are CSS pixels and seconds, with (0,0) at the table's top-left corner.
 
+import { readSwipe } from './swipe.js';
+
 const SUBSTEP = 1 / 240;
 const LOOKBACK = 0.07;    // a press is judged against where the coin was up to 70 ms ago (touch lag)
-const FLICK_WINDOW = 0.07; // seconds of swipe that decide the launch speed
 const FINGER_R = 17;
 const GRAB_SLACK = 22;    // a press this far outside the coin still counts
 export const MAT_GRIP = 2.2; // the paper mat slows an arriving coin this much more than the bare table
@@ -122,7 +123,7 @@ export class World {
     f.tx = x;
     f.ty = y;
     f.samples.push({ x, y, t });
-    while (f.samples.length > 2 && t - f.samples[0].t > 0.16) f.samples.shift();
+    while (f.samples.length > 2 && t - f.samples[0].t > 0.25) f.samples.shift();
   }
 
   fingerUp(id, t, cancelled = false) {
@@ -142,27 +143,16 @@ export class World {
     c.hist.length = 0;
     if (now === null) return;
 
-    const s = f.samples, last = s[s.length - 1];
-    if (now - last.t > 0.06) return;
-    const recent = s.filter((p) => last.t - p.t <= FLICK_WINDOW);
-    const first = recent[0], dt = last.t - first.t;
-    if (dt < 0.004) return;
-    let vx = (last.x - first.x) / dt, vy = (last.y - first.y) / dt;
-    let v = Math.hypot(vx, vy);
-    if (v < 90) return;
-
-    // The coin keeps some of the bend of a curved swipe.
-    const k = swipeCurvature(s, Math.min(45, this.matW * 0.3));
-    const maxK = 1 / (this.W * 0.3);
-    const dead = 1 / (this.W * 1.3);
-    c.curve = Math.abs(k) < dead ? 0 : clamp((k - Math.sign(k) * dead) * 0.9, -maxK, maxK);
-    // The average direction lags the direction at the moment of letting go.
-    const turn = clamp(k * v * dt * 0.5, -0.7, 0.7);
-    [vx, vy] = [vx * Math.cos(turn) - vy * Math.sin(turn), vx * Math.sin(turn) + vy * Math.cos(turn)];
-
-    const k2 = this.flickSpeed(v) / v;
-    this.launch(c, vx * k2, vy * k2, f.side);
-    c.spin = c.curve ? Math.sign(c.curve) * 22 : (vy / v) * 5;
+    const swipe = readSwipe(f.samples, now);
+    if (!swipe) return;
+    // Everyone's swipes bow a little. Only a clear arc bends the coin; the rest are meant straight.
+    const k = swipe.curve, dead = 1 / (this.W * 0.9), maxK = 1 / (this.W * 0.3);
+    c.curve = Math.abs(k) < dead ? 0 : clamp((k - Math.sign(k) * dead) * 1.2, -maxK, maxK);
+    // On an arc, carry the direction on from the middle of the stroke to where the finger let go.
+    const dir = swipe.dir + clamp(c.curve * swipe.ahead, -0.7, 0.7);
+    const v = this.flickSpeed(swipe.speed);
+    this.launch(c, Math.cos(dir) * v, Math.sin(dir) * v, f.side);
+    c.spin = c.curve ? Math.sign(c.curve) * 22 : Math.sin(dir) * 5;
   }
 
   launch(c, vx, vy, side) {
@@ -339,24 +329,4 @@ export class World {
     for (const c of [a, b]) if (c.state === 'idle') { c.state = 'slide'; c.since = this.time; }
     this.emit('clink', { coin: a, hit: -vn, kind: 'coin', x: a.x + nx * this.R, y: a.y + ny * this.R });
   }
-}
-
-// Signed 1/radius of the circle through the start, middle and end of the final stroke.
-// Only the stroke counts: moving the coin into place first shouldn't bend the shot.
-export function swipeCurvature(samples, minLength = 45) {
-  const seg = (i) => Math.hypot(samples[i].x - samples[i - 1].x, samples[i].y - samples[i - 1].y);
-  const speed = (i) => seg(i) / Math.max(0.001, samples[i].t - samples[i - 1].t);
-  let start = samples.length - 1, top = 0;
-  while (start > 0 && speed(start) > top * 0.4) top = Math.max(top, speed(start--));
-  const s = samples.slice(start);
-  if (s.length < 3) return 0;
-  const len = [0];
-  for (let i = 1; i < s.length; i++) len.push(len[i - 1] + Math.hypot(s[i].x - s[i - 1].x, s[i].y - s[i - 1].y));
-  const total = len[len.length - 1];
-  if (total < minLength) return 0;
-  const m = len.findIndex((l) => l >= total / 2);
-  const a = s[0], b = s[m], c = s[s.length - 1];
-  const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
-  const p = Math.hypot(b.x - a.x, b.y - a.y) * Math.hypot(c.x - b.x, c.y - b.y) * Math.hypot(c.x - a.x, c.y - a.y);
-  return p ? (2 * cross) / p : 0;
 }

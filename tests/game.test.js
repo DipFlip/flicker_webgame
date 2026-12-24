@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { World, swipeCurvature } from '../js/physics.js';
+import { World } from '../js/physics.js';
+import { curvature } from '../js/swipe.js';
 import { Match } from '../js/match.js';
 import { LEVELS, RALLY } from '../js/levels.js';
 import { Bot, speedFor, straight } from '../js/bot.js';
@@ -109,7 +110,7 @@ test('the coin cannot be carried across the table', () => {
 
 test('curvature of a circular swipe', () => {
   const pts = [0, 0.1, 0.2, 0.3, 0.4].map((a) => ({ x: 200 * Math.sin(a), y: 200 * (1 - Math.cos(a)), t: a / 5 }));
-  assert.ok(Math.abs(swipeCurvature(pts) - 1 / 200) < 2e-4);
+  assert.ok(Math.abs(curvature(pts) - 1 / 200) < 2e-4);
 });
 
 // A person's swipes are uneven. Most of them should end up somewhere the other hand can catch.
@@ -128,4 +129,37 @@ for (const [name, [W, H]] of Object.entries(SCREENS)) test(`ordinary uneven swip
   }
   console.log(name, `${Math.round((good / all) * 100)}% of swipes are catchable`);
   assert.ok(good / all > 0.9);
+});
+
+// Straight swipes that end the way real ones do: shaky, slowing, with the finger rolling aside as it lifts.
+function sloppyAim(random) {
+  const errors = [];
+  for (const [W, H] of Object.values(SCREENS)) for (const gap of [1 / 120, 1 / 60])
+    for (let v = 500; v <= 2500; v += 250) for (let deg = -20; deg <= 20; deg += 5) for (const roll of [-1, -0.5, 0, 0.5, 1]) {
+      let shot = null;
+      const w = new World(W, H, (t, e) => { if (t === 'flick') shot ??= Math.atan2(e.coin.vy, e.coin.vx); });
+      const c = w.addCoin('L'), a = (deg * Math.PI) / 180, x0 = c.x, y0 = c.y;
+      let x = x0, y = y0, t = 0;
+      const time = Math.max(0.065, (w.matW * 0.5) / v);
+      w.fingerDown(1, x, y, 0);
+      while (t < time + 0.025) {
+        t += gap;
+        const late = t > time - 0.005, dir = late ? a + roll : a, speed = late ? v * 0.5 : v;
+        x += Math.cos(dir) * speed * gap;
+        y += Math.sin(dir) * speed * gap;
+        w.fingerMove(1, x + random() - 0.5, y + random() - 0.5, t);
+      }
+      w.fingerUp(1, t + 0.004);
+      if (process.env.DEBUG && Math.abs(shot - a) * 57.3 > 9) console.log('BAD', W, (gap * 1000) | 0, v, deg, roll, ((shot - a) * 57.3) | 0, c.curve.toFixed(4));
+      errors.push(shot === null ? 90 : Math.abs(shot - a) * 57.3);
+    }
+  errors.sort((p, q) => p - q);
+  return { typical: errors[errors.length >> 1], bad: errors[Math.floor(errors.length * 0.95)] };
+}
+
+test('the coin follows the swipe, not the lift-off', () => {
+  let seed = 7;
+  const e = sloppyAim(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+  console.log(`aim error in degrees: typical ${e.typical.toFixed(1)}, worst 5% above ${e.bad.toFixed(1)}`);
+  assert.ok(e.typical < 3 && e.bad < 9);
 });

@@ -52,7 +52,7 @@ export class Bot {
       if (!shot) return;
       job.shot = shot;
       job.x0 = job.x; job.y0 = job.y; job.t0 = w.time;
-      job.sx = job.side === 'L' ? w.matW * 0.3 : w.W - w.matW * 0.3;
+      job.sx = job.side === 'L' ? w.matW * 0.28 : w.W - w.matW * 0.28;
     }
     const s = job.shot, u = w.time - job.t0, settle = 0.2;
     if (u < settle) {
@@ -67,7 +67,7 @@ export class Bot {
       const a = s.dir + k * len;
       job.x += Math.cos(a) * s.speed * dt;
       job.y += Math.sin(a) * s.speed * dt;
-      if (len > w.matW * 0.45) {
+      if (len > w.matW * 0.6) {
         w.fingerMove(job.id, job.x, job.y, w.time);
         w.fingerUp(job.id, w.time);
         this.jobs.delete(c);

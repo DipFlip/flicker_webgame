@@ -21,6 +21,7 @@ Plain HTML, CSS and JavaScript with no build step. `npm start` serves the folder
 | File | What it does |
 | --- | --- |
 | `js/physics.js` | Coin, finger and obstacle simulation. Friction, flick speed, rim and catch size are at the top and in `resize()` and `flickSpeed()` |
+| `js/swipe.js` | Works out the direction, speed and bend a swipe was meant to have |
 | `js/levels.js` | The skill tests and the rally's stages. Add a test by adding an entry |
 | `js/match.js` | Scoring, misses and lives |
 | `js/main.js` | Screens, touch input and drawing order |
