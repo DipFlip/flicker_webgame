@@ -43,9 +43,11 @@ export class World {
     return this.minFlick + (this.maxSpeed - this.minFlick) * (1 - Math.exp(-(v - soft) / (1300 * this.scale)));
   }
 
-  // obstacles: circles {x,y,r,move?}, rails: bounce off top/bottom edges, patches: puddles {x,y,r,move?},
+  // obstacles: circles {x,y,r,move?}, rails: bounce off top/bottom edges, patches: puddles {x,y,r},
   // mats: {L, R}, each {w, h, y} as shares of the table; a missing one is full size
-  setScene({ obstacles = [], rails = false, patches = [], mats = {} }) {
+  // gate: {x}, where a pass has to be measured; move(t) gives an obstacle's {x, y}
+  setScene({ obstacles = [], rails = false, patches = [], mats = {}, gate = null }) {
+    this.crossX = gate?.x ?? null;
     this.mats = mats;
     this.obstacles = obstacles;
     this.rails = rails;
@@ -85,7 +87,7 @@ export class World {
   // ---- fingers -------------------------------------------------------------
 
   fingerDown(id, x, y, t) {
-    const side = this.sideOf(x, 12, y);
+    const side = this.sideOf(x, this.R * 0.9, y);
     if (!side) { this.emit('nohands', { x, y }); return; }
     const f = { id, side, x, y, tx: x, ty: y, vx: 0, vy: 0, coin: null, samples: [{ x, y, t }] };
     this.fingers.set(id, f);
@@ -95,7 +97,7 @@ export class World {
       if (c.held || c.state === 'fall') continue;
       const spots = [c, ...c.hist.filter((h) => this.time - h.t <= LOOKBACK)];
       for (const s of spots) {
-        if (!this.sideOf(s.x, this.R * 0.6, s.y)) continue;
+        if (!this.sideOf(s.x, this.R * 0.9, s.y)) continue;
         const d = Math.hypot(s.x - x, s.y - y);
         if (d < bestD) { best = c; bestD = d; at = s; }
       }
@@ -117,6 +119,9 @@ export class World {
     f.coin = best;
     f.gx = at.x - x;
     f.gy = at.y - y;
+    // A coin picked up half off the mat may stay that far out.
+    const m = this.mat(side), out = side === 'L' ? best.x - m.x1 : m.x0 - best.x;
+    f.slack = Math.max(this.R * 0.3, out + 6);
     best.held = f;
     best.state = 'held';
     best.since = this.time;
@@ -186,11 +191,12 @@ export class World {
     this.time += h;
     for (const f of this.fingers.values()) { f.x += f.vx * h; f.y += f.vy * h; }
     for (const o of this.obstacles) if (o.move) {
-      const y = o.move(this.time);
+      const { x, y } = o.move(this.time);
+      o.vx = (x - o.x) / h;
       o.vy = (y - o.y) / h;
+      o.x = x;
       o.y = y;
     }
-    for (const p of this.patches) if (p.move) p.y = p.move(this.time);
     for (const c of this.coins) {
       if (c.state === 'held') this.stepHeld(c, h);
       else if (c.state === 'fall') this.stepFall(c, h);
@@ -204,8 +210,17 @@ export class World {
     const f = c.held, k = 1 - Math.exp(-h * 60), m = this.mat(f.side);
     c.x += (clamp(f.x + f.gx, this.R, this.W - this.R) - c.x) * k;
     c.y += (clamp(f.y + f.gy, Math.max(this.R, m.y0), Math.min(this.H - this.R, m.y1)) - c.y) * k;
+    // A cup wandering over the mat shoves the coin out from under the finger.
+    for (const o of this.obstacles) if (o.move && Math.hypot(c.x - o.x, c.y - o.y) < o.r + this.R) {
+      f.coin = null;
+      f.spent = true;
+      Object.assign(c, { held: null, state: 'slide', from: f.side, vx: 0, vy: 0, since: this.time });
+      this.collideObstacle(c, o);
+      this.emit('bump', { coin: c });
+      return;
+    }
     // Hands stay on their own mat: past its edge the coin slips out from under the finger.
-    if (this.sideOf(c.x, this.R * 0.3) !== f.side) this.release(f, f.samples[f.samples.length - 1].t);
+    if (this.sideOf(c.x, f.slack) !== f.side) this.release(f, f.samples[f.samples.length - 1].t);
   }
 
   stepFall(c, h) {
@@ -218,6 +233,7 @@ export class World {
   stepFree(c, h) {
     for (const f of this.fingers.values()) if (!f.coin && !f.spent) this.collideFinger(c, f);
 
+    if (c.state === 'idle') for (const o of this.obstacles) if (o.move) this.collideObstacle(c, o);
     const v = Math.hypot(c.vx, c.vy);
     if (v > 0) {
       const side = this.sideOf(c.x, 0, c.y);
@@ -234,7 +250,7 @@ export class World {
       c.y += c.vy * h;
       c.angle += c.spin * h;
       c.spin *= 1 - 1.2 * h;
-      const mid = this.W / 2;
+      const mid = this.crossX ?? this.W / 2;
       if ((x0 - mid) * (c.x - mid) <= 0 && x0 !== c.x) c.crossY = c.y;
 
       for (const o of this.obstacles) this.collideObstacle(c, o);
@@ -244,7 +260,7 @@ export class World {
         c.state = 'idle';
         c.spin = 0;
         c.since = this.time;
-        this.emit('stop', { coin: c, side: this.sideOf(c.x, this.R * 0.6, c.y), from: c.from });
+        this.emit('stop', { coin: c, side: this.sideOf(c.x, this.R * 0.9, c.y), from: c.from });
       }
     }
     if (c.x < 0 || c.x > this.W || c.y < 0 || c.y > this.H) {
@@ -285,13 +301,17 @@ export class World {
     const nx = dx / d, ny = dy / d;
     c.x = o.x + nx * min;
     c.y = o.y + ny * min;
-    const vn = c.vx * nx + (c.vy - (o.move ? o.vy : 0)) * ny;
+    if (o.move && !c.hop) { // never squeeze a coin off the table
+      c.x = clamp(c.x, this.R, this.W - this.R);
+      c.y = clamp(c.y, this.R, this.H - this.R);
+    }
+    const vn = (c.vx - (o.move ? o.vx : 0)) * nx + (c.vy - (o.move ? o.vy : 0)) * ny;
     if (vn >= 0) return;
     c.vx -= 1.65 * vn * nx;
     c.vy -= 1.65 * vn * ny;
     c.spin += (c.vx * -ny + c.vy * nx) * 0.02;
     c.clinks++;
-    if (c.state === 'idle') { c.state = 'slide'; c.since = this.time; }
+    if (c.state === 'idle') { c.state = 'slide'; c.since = this.time; c.from ??= this.sideOf(c.x); }
     this.emit('clink', { coin: c, hit: -vn, kind: o.kind, x: o.x + nx * o.r, y: o.y + ny * o.r, obstacle: o });
   }
 

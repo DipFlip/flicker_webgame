@@ -16,7 +16,7 @@ export class Bot {
       const job = this.jobs.get(c);
       if (c.state === 'fall') { this.drop(c); continue; }
       if (job) { this.advance(c, job); continue; }
-      if (c.state === 'idle' && w.sideOf(c.x, w.R * 0.6, c.y) && w.time - c.since > 0.25) {
+      if (c.state === 'idle' && w.sideOf(c.x, w.R * 0.9, c.y) && w.time - c.since > 0.25) {
         this.grab(c, c.x, c.y);
       } else if (this.catchCoins && c.state === 'slide' && c.from) {
         const to = c.from === 'L' ? 'R' : 'L';

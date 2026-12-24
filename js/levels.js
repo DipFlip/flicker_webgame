@@ -9,18 +9,20 @@ function coaster(w, side, y, k) {
 }
 const cup = (w, x, y, r) => ({ kind: 'cup', x, y, r });
 
-function gate(w, y, gap) {
-  const r = w.R * 0.75;
+// Salt and pepper somewhere in the middle, `gap` apart. Place and spacing change every time.
+function gate(w, gap) {
+  const r = w.R * 0.75, room = Math.min(w.H / 2, gap / 2 + r * 1.6);
+  const x = w.W * rand(0.38, 0.62), y = rand(room, w.H - room);
   return {
-    y, gap,
+    x, y, gap,
     obstacles: [
-      { kind: 'salt', x: w.W / 2, y: y - gap / 2 - r, r },
-      { kind: 'pepper', x: w.W / 2, y: y + gap / 2 + r, r },
+      { kind: 'salt', x, y: y - gap / 2 - r, r },
+      { kind: 'pepper', x, y: y + gap / 2 + r, r },
     ],
   };
 }
 const throughGate = (c, w, s) =>
-  (c.crossY === null || Math.abs(c.crossY - s.gate.y) > s.gate.gap / 2 ? 'Around the gate' : null);
+  (c.crossY === null || Math.abs(c.crossY - s.gate.y) > s.gate.gap / 2 ? 'Around the shakers' : null);
 
 // A row of crockery right across the table with one gap in it.
 function wall(w, y, gap) {
@@ -46,20 +48,50 @@ function smallMat(t) {
 }
 
 // Moving things depend only on the clock, so they glide on from one pass to the next.
-const moving = (w, thing, move) => ({ ...thing, y: move(w.time), move });
+const moving = (w, thing, move) => ({ ...thing, ...move(w.time), move });
 
-// Coffee drifting up and down, with a dry lane beside it or, when there are two puddles, between them.
-function puddles(w, two) {
-  const r = Math.min(w.H * 0.26, w.W * 0.2), swing = (t) => Math.sin(t * 0.9);
-  const puddle = (mid, amp) => moving(w, { kind: 'coffee', x: w.W / 2, r }, (t) => w.H * (mid + amp * swing(t)));
-  if (two) return { laneAt: (t) => w.H * (0.5 + 0.14 * swing(t)), patches: [puddle(0.08, 0.14), puddle(0.92, 0.14)] };
-  const one = puddle(0.5, 0.32);
-  return { laneAt: (t) => (one.move(t) > w.H / 2 ? (one.move(t) - r) / 2 : (w.H + one.move(t) + r) / 2), patches: [one] };
+function slider(w, kind, r, speed) {
+  const mid = w.H / 2, amp = w.H / 2 - r;
+  return moving(w, { kind, r }, (t) => ({ x: w.W / 2, y: mid + amp * Math.sin(t * speed) }));
 }
 
-function slider(w, r, speed) {
-  const mid = w.H / 2, amp = w.H / 2 - r;
-  return moving(w, { kind: 'saucer', x: w.W / 2, r }, (t) => mid + amp * Math.sin(t * speed));
+// Back and forth between lo and hi at a steady speed.
+function pingPong(t, lo, hi, speed, phase) {
+  const p = (((t * speed) / (hi - lo) + phase) % 2 + 2) % 2;
+  return lo + (hi - lo) * (p < 1 ? p : 2 - p);
+}
+
+// A cup bouncing off all four edges, over the mats too.
+function runaway(w, speed) {
+  const r = w.H * 0.1;
+  return moving(w, { kind: 'cup', r }, (t) => ({
+    x: pingPong(t, r, w.W - r, speed * w.W * 0.17, 0.5),
+    y: pingPong(t, r, w.H - r, speed * w.H * 0.31, 0.3),
+  }));
+}
+
+// The widest stretch across the middle of the table without coffee on it.
+export function dryLane(w, stains) {
+  let best = { size: 0, mid: w.H / 2 }, from = w.R;
+  const wet = stains.map((p) => [p.y - p.r, p.y + p.r]).sort((a, b) => a[0] - b[0]);
+  for (const [a, b] of [...wet, [w.H - w.R, w.H]]) {
+    if (a - from > best.size) best = { size: a - from, mid: (a + from) / 2 };
+    from = Math.max(from, b);
+  }
+  return best;
+}
+
+// The cup slops over on every other pass, always while the coin is in someone's hand.
+// Stains stay where they fall; the oldest is wiped up when there'd be no dry way across.
+function spilling(w, n, prev, thing) {
+  let stains = prev?.stains ?? [], spilled = null;
+  const r = Math.min(w.H * 0.15, w.W * 0.13);
+  if (n % 2 === 1 && prev?.n !== n && thing.x > w.matW + r * 0.6 && thing.x < w.W - w.matW - r * 0.6) {
+    spilled = { kind: 'coffee', x: thing.x, y: thing.y, r, turn: rand(0, 6) };
+    stains = [...stains, spilled].slice(-3);
+    while (dryLane(w, stains).size < w.R * 1.6) stains = stains.slice(1);
+  }
+  return { n, obstacles: [thing], patches: stains, stains, spilled };
 }
 
 export const LEVELS = [
@@ -75,7 +107,7 @@ export const LEVELS = [
   {
     id: 'gate', name: 'Salt and pepper', goal: 'Shoot between the shakers', need: 5,
     scene: (w, n) => {
-      const g = gate(w, w.H * (n ? rand(0.36, 0.64) : 0.5), w.R * (5.2 - n * 0.3));
+      const g = gate(w, w.R * (rand(4, 5.6) - n * 0.25));
       return { gate: g, obstacles: g.obstacles };
     },
     check: throughGate,
@@ -98,8 +130,8 @@ export const LEVELS = [
     check: (c) => (c.railHits ? null : 'Use the rail'),
   },
   {
-    id: 'spill', name: 'Coffee spill', goal: 'Keep the coin out of the coffee', need: 6,
-    scene: (w, n) => puddles(w, n >= 3),
+    id: 'spill', name: 'Coffee spill', goal: 'Mind the cup. It spills', need: 7,
+    scene: (w, n, to, prev) => spilling(w, n, prev, slider(w, 'cup', w.H * 0.12, 1.1)),
   },
   {
     id: 'boards', name: 'Small plates', goal: 'Hit the mat. It keeps shrinking', need: 6,
@@ -111,8 +143,12 @@ export const LEVELS = [
   },
   {
     id: 'saucer', name: 'Busy waiter', goal: 'Get it past the moving saucer', need: 6,
-    scene: (w) => ({ obstacles: [slider(w, w.H * 0.15, 1.3)] }),
+    scene: (w) => ({ obstacles: [slider(w, 'saucer', w.H * 0.15, 1.3)] }),
     check: (c) => (c.clinks ? 'Hit the saucer' : null),
+  },
+  {
+    id: 'runaway', name: 'Runaway cup', goal: 'The cup goes everywhere. Dodge it', need: 7,
+    scene: (w) => ({ obstacles: [runaway(w, 1)] }),
   },
   {
     id: 'centre', name: 'Dead centre', goal: 'Press right in the middle of the coin', need: 5,
@@ -126,7 +162,7 @@ export const LEVELS = [
   {
     id: 'special', name: 'House special', goal: 'Between the shakers, onto the coaster', need: 5,
     scene: (w, n, to) => {
-      const g = gate(w, w.H * rand(0.4, 0.6), w.R * 4.4);
+      const g = gate(w, w.R * rand(3.8, 4.8));
       return { gate: g, obstacles: g.obstacles, coaster: coaster(w, to, w.H * rand(0.35, 0.65), 2.6) };
     },
     check: (c, w, s) => throughGate(c, w, s)
@@ -138,16 +174,17 @@ export const LEVELS = [
 export const RALLY = {
   id: 'rally', name: 'Rally', need: Infinity, rally: true,
   holdTime: (n) => Math.max(1.3, 4 - n * 0.06),
-  scene: (w, n) => {
+  scene: (w, n, to, prev) => {
     const stage = Math.floor(n / 5);
     if (stage === 0) return {};
-    const kind = (stage - 1) % 7, hard = Math.min(1, stage / 12);
-    if (kind === 0) return { obstacles: gate(w, w.H * rand(0.36, 0.64), w.R * (4.8 - hard * 1.8)).obstacles };
+    const kind = (stage - 1) % 8, hard = Math.min(1, stage / 12);
+    if (kind === 0) return { obstacles: gate(w, w.R * (rand(3.8, 5.6) - hard)).obstacles };
     if (kind === 1) return { mat: smallMat(0.2 + hard * 0.8) };
-    if (kind === 2) return puddles(w, stage > 7);
-    if (kind === 3) return { obstacles: [slider(w, w.H * 0.15, 1.1 + hard * 1.4)] };
+    if (kind === 2) return spilling(w, n, prev, slider(w, 'cup', w.H * 0.12, 1 + hard));
+    if (kind === 3) return { obstacles: [slider(w, 'saucer', w.H * 0.15, 1.1 + hard * 1.4)] };
     if (kind === 4) return wall(w, w.H * rand(0.3, 0.7), w.R * (4.4 - hard * 1.4));
     if (kind === 5) return { napkin: true };
+    if (kind === 6) return spilling(w, n, prev, runaway(w, 1 + hard * 0.6));
     return { rails: true, obstacles: [cup(w, w.W / 2, w.H * rand(0.4, 0.6), w.H * (0.15 + hard * 0.05))] };
   },
 };

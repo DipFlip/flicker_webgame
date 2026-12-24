@@ -8,7 +8,7 @@ A two-finger dexterity game for phones. Flick a coin across a diner table with o
 
 The table has a raised rim that stops all but wild shots, and the mats slow an arriving coin.
 
-There is an endless rally and 14 skill tests. One miss ends the attempt and the table is laid again straight away. A coin that stops before it's caught only breaks the combo, which is what a rally is scored on.
+There is an endless rally and 15 skill tests. One miss ends the attempt and the table is laid again straight away. A coin that stops before it's caught only breaks the combo, which is what a rally is scored on.
 
 ## Run it
 
@@ -26,5 +26,7 @@ Plain HTML, CSS and JavaScript with no build step. `npm start` serves the folder
 | `js/match.js` | Counting passes, judging catches |
 | `js/main.js` | Screens, touch input and drawing order |
 | `js/skins.js` | Coins, tables and boards, and what unlocks each |
+| `js/room.js` | The diner on the start screen, with two hands playing |
+| `js/purse.js` | The purse that new skins come out of |
 | `js/art.js`, `js/audio.js` | Everything drawn and heard, all generated in code |
 | `js/bot.js` | Plays the demo on the menu and the tests |

@@ -24,7 +24,7 @@ export class Match {
   }
 
   build() {
-    const scene = { ...this.level.scene(this.world, this.n, this.to) };
+    const scene = { ...this.level.scene(this.world, this.n, this.to, this.scene) };
     // Only the receiving mat changes; the coin is still lying on the other one.
     this.mats = scene.mat ? { ...this.mats, [this.to]: scene.mat } : {};
     this.scene = { ...scene, mats: this.mats };

@@ -48,8 +48,8 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 #menu .check { position: absolute; display: none; pointer-events: auto; }
 [data-view="home"] #home { display: grid; }
 [data-view="tests"] #tests, [data-view="skins"] #skins { display: block; }
-#home { transform: translate(-50%, -50%); gap: 10px; text-align: center; padding: 14px 20px 8px; }
-#home h1 { font: 400 clamp(46px, 14vmin, 64px)/1 Shrikhand, serif; color: var(--red); }
+#home { gap: 10px; text-align: center; padding: 14px 20px 8px; }
+#home h1 { font: 400 52px/1 Shrikhand, serif; color: var(--red); }
 #best { font-size: 24px; line-height: 1; }
 #best:empty { display: none; }
 .big { min-height: 58px; border-radius: 6px; background: var(--red); color: var(--cream); font: 32px/1 Shrikhand, serif; text-align: center; }
@@ -88,3 +88,12 @@ button:active { transform: translateY(1px); }
 #panel-buttons { display: flex; gap: 10px; }
 #panel-buttons button { flex: 1; min-height: 48px; border-radius: 6px; text-align: center; border: 2px solid var(--ink); font-size: 21px; }
 #panel-buttons button.main { background: var(--red); border-color: var(--red); color: var(--cream); }
+
+#gift { position: absolute; inset: 0; z-index: 2; background: #1a0c0eec; }
+#gift[hidden] { display: none; }
+#purse { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#purse-open { position: absolute; inset: 0; width: 100%; }
+#gift-buttons { position: absolute; left: 12px; right: 12px; bottom: max(18px, env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+#gift-buttons button { min-height: 48px; padding: 0 18px; border-radius: 6px; font-size: 20px; color: var(--ink); background: var(--paper); border: 2px solid var(--paper); }
+#gift-buttons button[aria-pressed="true"] { border-color: var(--gold); background: #fff3cf; }
+#gift-buttons button.main { background: var(--red); border-color: var(--red); color: var(--cream); }

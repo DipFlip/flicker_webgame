@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../js/physics.js';
 import { Match } from '../js/match.js';
-import { LEVELS, RALLY } from '../js/levels.js';
+import { LEVELS, RALLY, dryLane } from '../js/levels.js';
 import { SKINS, find, howTo } from '../js/skins.js';
 import { Bot, speedFor, straight } from '../js/bot.js';
 
@@ -24,12 +24,43 @@ function aimAt(w, side, y, tx, ty, reach) {
   return { y, dir: Math.atan2(ty - y, tx - sx), speed: speedFor(w, reach) };
 }
 
+// Looks ahead for a straight shot that clears everything on the table, or waits.
+function plan(w, c, side, m) {
+  const s = side === 'L' ? 1 : -1, speed = speedFor(w, w.W * 0.66), v0 = w.flickSpeed(speed), a = w.friction;
+  const x0 = side === 'L' ? w.matW * 0.88 : w.W - w.matW * 0.88, wait = 0.2 + (w.matW * 0.6) / speed;
+  const margin = (y) => { // how close it comes to touching anything
+    let near = 99;
+    for (let t = 0; t < v0 / a; t += 1 / 60) {
+      const x = x0 + s * (v0 * t - (a * t * t) / 2);
+      if ((side === 'L' ? x - (w.W - w.matW) : w.matW - x) > w.matW * 0.4) break;
+      for (const o of w.obstacles) {
+        const at = o.move ? o.move(w.time + wait + t) : o;
+        near = Math.min(near, Math.hypot(at.x - x, at.y - y) - o.r - w.R);
+      }
+      for (const p of w.patches) near = Math.min(near, Math.hypot(p.x - x, p.y - y) - p.r);
+    }
+    return near;
+  };
+  const g = m.scene.gate;
+  let best = null, room = w.obstacles.some((o) => o.move) ? 12 : 1;
+  for (let y = w.R; y <= w.H - w.R; y += 4) {
+    if (g && Math.abs(y - g.y) > g.gap / 2 - 4) continue;
+    const near = margin(y);
+    if (near > room) { room = near; best = y; }
+  }
+  return best === null ? null : { y: best, dir: side === 'L' ? 0 : Math.PI, speed };
+}
+
 const AIMS = {
   coaster: (w, c, s, m) => aimAt(w, s, m.scene.coaster.y, m.scene.coaster.x, m.scene.coaster.y, w.W * 0.66),
-  gate: (w, c, s, m) => aimAt(w, s, m.scene.gate.y, w.W / 2, m.scene.gate.y, w.W * 0.66),
+  gate: plan,
+  saucer: plan,
+  spill: plan,
+  runaway: plan,
+  squeeze: plan,
   special: (w, c, s, m) => {
     const far = m.scene.coaster, g = m.scene.gate, sx = s === 'L' ? w.matW * 0.3 : w.W - w.matW * 0.3;
-    const y = g.y + (g.y - far.y) * ((w.W / 2 - sx) / (far.x - w.W / 2));
+    const y = g.y + (g.y - far.y) * ((g.x - sx) / (far.x - g.x));
     return aimAt(w, s, y, far.x, far.y, w.W * 0.66);
   },
   soft: (w, c, s, m) => {
@@ -38,17 +69,6 @@ const AIMS = {
     return aimAt(w, s, w.H / 2, m.scene.coaster.x, w.H / 2, Math.abs(m.scene.coaster.x - x0));
   },
   rail: (w, c, s) => aimAt(w, s, w.H * 0.4, w.W / 2, w.R - w.H * 0.02, w.W * 0.8),
-  saucer: (w, c, s) => {
-    const o = w.obstacles[0], reach = (w.W * 0.3) / w.flickSpeed(speedFor(w, w.W * 0.66)) + 0.3;
-    const y = o.move(w.time + reach) > w.H / 2 ? w.H * 0.2 : w.H * 0.8;
-    return Math.abs(o.move(w.time + reach) - w.H / 2) > w.H * 0.2 ? aimAt(w, s, y, w.W / 2, y, w.W * 0.66) : null;
-  },
-  spill: (w, c, s, m) => {
-    const y = m.scene.laneAt(w.time + (w.W * 0.3) / w.flickSpeed(speedFor(w, w.W * 0.66)) + 0.3);
-    if (y < w.R || y > w.H - w.R) return null; // wait for the lane to open
-    return aimAt(w, s, y, w.W / 2, y, w.W * 0.66);
-  },
-  squeeze: (w, c, s, m) => aimAt(w, s, m.scene.gapY, w.W / 2, m.scene.gapY, w.W * 0.66),
   boards: (w, c, s) => {
     const from = w.mat(s), to = w.mat(s === 'L' ? 'R' : 'L');
     return aimAt(w, s, (from.y0 + from.y1) / 2, (to.x0 + to.x1) / 2, (to.y0 + to.y1) / 2, w.W * 0.66);
@@ -74,14 +94,11 @@ for (const [name, size] of Object.entries(SCREENS)) {
 
   test(`every rally table can be passed (${name})`, () => {
     for (let stage = 0; stage < 16; stage++) {
-      const level = { ...RALLY, need: 2, holdTime: () => 9, scene: (w, n, to) => RALLY.scene(w, stage * 5 + n, to) };
+      const level = { ...RALLY, need: 2, holdTime: () => 9, scene: (w, n, to, prev) => RALLY.scene(w, stage * 5 + n, to, prev) };
       const aim = (w, c, s, m) => {
-        if (m.scene.gapY) return AIMS.squeeze(w, c, s, m);
-        if (m.scene.laneAt) return AIMS.spill(w, c, s, m);
         if (m.scene.mat) return AIMS.boards(w, c, s, m);
         if (m.scene.rails) return AIMS.rail(w, c, s, m);
-        if (w.obstacles[0]?.move) return AIMS.saucer(w, c, s, m);
-        if (w.obstacles.length) { const y = (w.obstacles[0].y + w.obstacles[1].y) / 2; return aimAt(w, s, y, w.W / 2, y, w.W * 0.66); }
+        if (w.obstacles.length) return plan(w, c, s, m);
         return straight(w, c, s);
       };
       const logs = [];
@@ -202,18 +219,41 @@ test('a coin that stops before it is caught breaks the combo but not the run', (
   assert.equal(match.combo, 1);
 });
 
-test('moving things carry on from pass to pass', () => {
-  const w = new World(...SCREENS.landscape);
-  w.time = 7.3;
-  for (const id of ['spill', 'saucer']) {
-    const level = LEVELS.find((l) => l.id === id), a = level.scene(w, 0, 'R'), b = level.scene(w, 1, 'L');
-    const thing = (s) => (s.patches ?? s.obstacles)[0];
-    assert.equal(thing(a).y, thing(b).y);
+test('the cup carries on from pass to pass, and its stains stay put', () => {
+  const w = new World(...SCREENS.landscape), level = LEVELS.find((l) => l.id === 'spill');
+  let scene = null, most = 0;
+  for (let n = 0; n < 40; n++) {
+    w.time = n * 1.37;
+    const next = level.scene(w, n, n % 2 ? 'L' : 'R', scene);
+    if (scene) assert.deepEqual(scene.obstacles[0].move(w.time), next.obstacles[0].move(w.time));
+    for (const p of next.patches) if (p !== next.spilled) assert.ok(scene.patches.includes(p));
+    assert.ok(dryLane(w, next.patches).size >= w.R * 1.6);
+    most = Math.max(most, next.patches.length);
+    scene = next;
   }
+  assert.ok(most >= 2);
+});
+
+test('a cup shoves a held coin but never off the table', () => {
+  const w = new World(...SCREENS.landscape), c = w.addCoin('L'), events = [];
+  w.emit = (t) => events.push(t);
+  w.setScene({ obstacles: [{ kind: 'cup', x: 260, y: c.y, r: 36, move: (t) => ({ x: 260 - 90 * t, y: 183 }) }] });
+  w.fingerDown(1, c.x, c.y, 0);
+  for (let i = 0; i < 240; i++) w.step(1 / 60);
+  assert.ok(events.includes('bump'));
+  assert.ok(!events.includes('drop'));
 });
 
 test('locked skins fall back to the first one', () => {
   assert.equal(find('coin', 'cookie', {}).id, 'gold');
   assert.equal(find('coin', 'cookie', { score: 250 }).id, 'cookie');
   for (const { list } of Object.values(SKINS)) for (const s of list.slice(1)) assert.ok(howTo(s));
+});
+
+test('a coin resting half off the mat can be picked up and held', () => {
+  const w = new World(...SCREENS.portrait), c = w.addCoin('L');
+  c.x = w.mat('L').x1 + w.R * 0.8;
+  w.fingerDown(1, c.x - 8, c.y, 0);
+  for (let i = 0; i < 30; i++) w.step(1 / 60);
+  assert.equal(c.state, 'held');
 });

@@ -111,6 +111,7 @@ export function drawPatch(g, p, grow = 1) {
   g.save();
   g.translate(p.x, p.y);
   g.scale(grow, grow);
+  g.rotate(p.turn ?? 0);
   const blob = (r) => {
     g.beginPath();
     for (let i = 0; i <= 40; i++) {
@@ -128,10 +129,10 @@ export function drawPatch(g, p, grow = 1) {
   g.restore();
 }
 
-export function drawObstacle(g, o, pop = 1, y = o.y) {
+export function drawObstacle(g, o, pop = 1, x = o.x, y = o.y) {
   const r = o.r * pop;
   g.save();
-  g.translate(o.x, y);
+  g.translate(x, y);
   g.fillStyle = '#0b282950'; circle(g, 3, 7, r); g.fill();
   if (o.kind === 'salt' || o.kind === 'pepper') {
     const m = g.createLinearGradient(-r, -r, r, r);
@@ -203,9 +204,21 @@ export function drawCombo(g, W, H, combo, kick) {
   g.fillText(`x${combo}`, W / 2, H - 14);
 }
 
+// Points, at the top right of the space between the mats.
+export function drawScore(g, W, matW, score, kick) {
+  g.font = `${26 + kick * 8}px Shrikhand, serif`;
+  g.textAlign = 'right';
+  g.lineJoin = 'round';
+  g.lineWidth = 6;
+  g.strokeStyle = '#fffaf0';
+  g.strokeText(score, W - matW - 12, 33);
+  g.fillStyle = INK;
+  g.fillText(score, W - matW - 12, 33);
+}
+
 // A bar at the top of the table, clear of both hands.
 export function drawClock(g, W, left) {
-  const w = W * 0.16, y = 18;
+  const w = W * 0.16, y = W < 500 ? 54 : 18; // on a narrow table the points need the top row
   g.lineCap = 'round';
   for (const [share, color, width] of [[1, '#fffaf0', 14], [left, left < 0.35 ? '#c8322b' : INK, 8]]) {
     g.strokeStyle = color;
