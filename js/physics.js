@@ -7,7 +7,8 @@ const SUBSTEP = 1 / 240;
 const LOOKBACK = 0.07;    // a press is judged against where the coin was up to 70 ms ago (touch lag)
 const FINGER_R = 17;
 const GRAB_SLACK = 22;    // a press this far outside the coin still counts
-export const MAT_GRIP = 2.2; // the paper mat slows an arriving coin this much more than the bare table
+export const MAT_GRIP = 2.4; // the paper mat slows an arriving coin this much more than the bare table
+const COFFEE_GRIP = 5;    // a stain stops a gentle pass, but a hard one gets through
 const RIM_BOUNCE = 0.35;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -29,10 +30,10 @@ export class World {
     this.R = clamp(Math.min(H * 0.095, W * 0.068), 20, 36);
     this.scale = Math.sqrt(W / 760);
     this.friction = 380 * this.scale;
-    // The softest real flick just reaches the far mat; the hardest is 1.7 times that.
+    // The softest real flick just reaches the far mat; the hardest is about twice that.
     this.minFlick = Math.sqrt(2 * this.friction * W * 0.55);
-    this.maxSpeed = this.minFlick * 1.7;
-    this.rimHop = this.maxSpeed * 0.6; // hit the table's raised rim harder than this and the coin jumps it
+    this.maxSpeed = this.minFlick * 2.04;
+    this.rimHop = this.maxSpeed * 0.75; // hit the table's raised rim harder than this and the coin jumps it
   }
 
   // Swipes vary several-fold in speed. Squeeze them into the range that works on this table,
@@ -40,7 +41,9 @@ export class World {
   flickSpeed(v) {
     const soft = 200 * this.scale;
     if (v < soft) return this.minFlick * (v / soft);
-    return this.minFlick + (this.maxSpeed - this.minFlick) * (1 - Math.exp(-(v - soft) / (1300 * this.scale)));
+    const push = (v - soft) / (1300 * this.scale);
+    // Ordinary swipes level off early; only a really hard one gets the last bit of speed.
+    return this.minFlick * (1 + 0.7 * (1 - Math.exp(-push))) + this.minFlick * 0.34 * (1 - Math.exp(-push / 1.5)) ** 2;
   }
 
   // obstacles: circles {x,y,r,move?}, rails: bounce off top/bottom edges, patches: puddles {x,y,r},
@@ -166,7 +169,7 @@ export class World {
   }
 
   launch(c, vx, vy, side) {
-    Object.assign(c, { vx, vy, from: side, state: 'slide', since: this.time, crossY: null, railHits: 0, rimHits: 0, clinks: 0, hop: false });
+    Object.assign(c, { vx, vy, from: side, state: 'slide', since: this.time, crossY: null, railHits: 0, rimHits: 0, clinks: 0, hop: false, wet: null });
     this.emit('flick', { coin: c, speed: Math.hypot(vx, vy), side });
   }
 
@@ -239,7 +242,7 @@ export class World {
       const side = this.sideOf(c.x, 0, c.y);
       let mu = side && c.from && side !== c.from ? MAT_GRIP : 1;
       for (const p of this.patches) if (Math.hypot(c.x - p.x, c.y - p.y) < p.r * 0.95) {
-        mu = 14;
+        mu = COFFEE_GRIP;
         if (c.wet !== p) { c.wet = p; this.emit('splash', { coin: c }); }
       }
       const v2 = Math.max(0, v - this.friction * mu * h);

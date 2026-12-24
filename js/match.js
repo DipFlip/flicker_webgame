@@ -59,7 +59,6 @@ export class Match {
     } else if (type === 'grab') this.onGrab(e);
     else if (type === 'stop') this.onStop(e);
     else if (type === 'drop') this.fail('Dropped');
-    else if (type === 'splash') this.fail('In the coffee');
   }
 
   onGrab({ coin, side, from, wasMoving, offset, x, y }) {

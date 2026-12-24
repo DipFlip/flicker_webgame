@@ -234,6 +234,29 @@ test('the cup carries on from pass to pass, and its stains stay put', () => {
   assert.ok(most >= 2);
 });
 
+test('coffee stops a gentle pass but not a hard one', () => {
+  for (const [W, H] of Object.values(SCREENS)) for (const [swipe, through] of [[500, false], [2600, true]]) {
+    const w = new World(W, H), c = w.addCoin('L');
+    w.setScene({ patches: [{ x: W / 2, y: c.y, r: Math.min(H * 0.15, W * 0.13) }] });
+    w.launch(c, w.flickSpeed(swipe), 0, 'L');
+    let reached = false;
+    for (let i = 0; i < 300; i++) { w.step(1 / 60); reached ||= w.sideOf(c.x, 0, c.y) === 'R'; }
+    assert.equal(reached, through, `${W}x${H} at ${swipe}`);
+  }
+});
+
+test('a runaway cup sets off from the middle and then carries on', () => {
+  const w = new World(...SCREENS.landscape), level = LEVELS.find((l) => l.id === 'runaway');
+  for (let i = 0; i < 50; i++) {
+    w.time = i * 3.7;
+    const first = level.scene(w, 0, 'R', null), cup = first.obstacles[0];
+    assert.ok(Math.abs(cup.x / w.W - 0.5) < 0.12 && Math.abs(cup.y / w.H - 0.5) < 0.22);
+    w.time += 1.3;
+    const next = level.scene(w, 1, 'L', first).obstacles[0];
+    assert.deepEqual(next.move(w.time), cup.move(w.time));
+  }
+});
+
 test('a cup shoves a held coin but never off the table', () => {
   const w = new World(...SCREENS.landscape), c = w.addCoin('L'), events = [];
   w.emit = (t) => events.push(t);

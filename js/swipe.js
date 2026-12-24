@@ -4,8 +4,8 @@
 // somewhere the player never meant. The direction is therefore a line fitted through the whole
 // stroke, and the moments around lift-off count for little.
 
-const TAIL = 0.045;      // seconds before lift-off that are played down...
-const TAIL_SHARE = 0.45; // ...but never more than this share of the stroke
+const TAIL = 0.034;      // seconds before lift-off that are played down...
+const TAIL_SHARE = 0.34; // ...but never more than this share of the stroke
 const SPEED_SPAN = 0.024; // speeds are measured over this long, so one uneven sample doesn't matter
 const STALE = 0.08;      // stopped for this long before lifting: put down, not flicked
 

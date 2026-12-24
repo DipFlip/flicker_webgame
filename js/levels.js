@@ -61,12 +61,16 @@ function pingPong(t, lo, hi, speed, phase) {
   return lo + (hi - lo) * (p < 1 ? p : 2 - p);
 }
 
-// A cup bouncing off all four edges, over the mats too.
-function runaway(w, speed) {
+// A cup bouncing off all four edges, over the mats too. It sets off from somewhere in the middle
+// of the table and then carries on from pass to pass.
+function runaway(w, speed, prev) {
   const r = w.H * 0.1;
-  return moving(w, { kind: 'cup', r }, (t) => ({
-    x: pingPong(t, r, w.W - r, speed * w.W * 0.17, 0.5),
-    y: pingPong(t, r, w.H - r, speed * w.H * 0.31, 0.3),
+  const start = prev?.obstacles?.[0]?.start ?? {
+    time: w.time, x: rand(0.4, 0.6) + (Math.random() < 0.5 ? 1 : 0), y: rand(0.3, 0.7) + (Math.random() < 0.5 ? 1 : 0),
+  };
+  return moving(w, { kind: 'cup', r, start }, (t) => ({
+    x: pingPong(t - start.time, r, w.W - r, speed * w.W * 0.17, start.x),
+    y: pingPong(t - start.time, r, w.H - r, speed * w.H * 0.31, start.y),
   }));
 }
 
@@ -148,7 +152,7 @@ export const LEVELS = [
   },
   {
     id: 'runaway', name: 'Runaway cup', goal: 'The cup goes everywhere. Dodge it', need: 7,
-    scene: (w) => ({ obstacles: [runaway(w, 1)] }),
+    scene: (w, n, to, prev) => ({ obstacles: [runaway(w, 1, prev)] }),
   },
   {
     id: 'centre', name: 'Dead centre', goal: 'Press right in the middle of the coin', need: 5,
@@ -184,7 +188,7 @@ export const RALLY = {
     if (kind === 3) return { obstacles: [slider(w, 'saucer', w.H * 0.15, 1.1 + hard * 1.4)] };
     if (kind === 4) return wall(w, w.H * rand(0.3, 0.7), w.R * (4.4 - hard * 1.4));
     if (kind === 5) return { napkin: true };
-    if (kind === 6) return spilling(w, n, prev, runaway(w, 1 + hard * 0.6));
+    if (kind === 6) return spilling(w, n, prev, runaway(w, 1 + hard * 0.6, prev));
     return { rails: true, obstacles: [cup(w, w.W / 2, w.H * rand(0.4, 0.6), w.H * (0.15 + hard * 0.05))] };
   },
 };
