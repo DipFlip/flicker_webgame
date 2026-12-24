@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { World } from '../js/physics.js';
 import { Match } from '../js/match.js';
 import { LEVELS, RALLY, dryLane } from '../js/levels.js';
@@ -279,4 +280,10 @@ test('a coin resting half off the mat can be picked up and held', () => {
   w.fingerDown(1, c.x - 8, c.y, 0);
   for (let i = 0; i < 30; i++) w.step(1 / 60);
   assert.equal(c.state, 'held');
+});
+
+test('everything the installed game needs is saved for offline play', () => {
+  const root = new URL('../', import.meta.url), saved = readFileSync(new URL('sw.js', root), 'utf8').match(/'[^']+\.\w+'/g).map((s) => s.slice(1, -1));
+  for (const f of saved) assert.ok(existsSync(new URL(f, root)), f);
+  for (const dir of ['js', 'img']) for (const f of readdirSync(new URL(dir, root))) assert.ok(saved.includes(`${dir}/${f}`), f);
 });

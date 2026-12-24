@@ -1,0 +1,546 @@
+"""Builds the diner in Blender and renders the layers the game puts together.
+usage: scene.py <layer> <out.png> <pixels per unit> <samples>
+layers: all, room, things, hand:L-press, shadow:L-press (L or R, press or hover), coin:<skin>, icon
+ZOOM=x,y,z,reach looks closely at one spot of the table.
+Table units as in js/room.js: x along the table, y towards the player, z up; 100 units = 1 Blender unit.
+"""
+import sys, math, random, os
+import bpy, bmesh
+import numpy as np
+from mathutils import Matrix, Vector, noise
+
+layer, out, ppu, samples = sys.argv[1], sys.argv[2], float(sys.argv[3]), int(sys.argv[4])
+T = os.path.dirname(os.path.abspath(__file__)) + '/tex/'
+W, H, BACK, FRONT, FLOOR, WALL = 620, 230, -120, 130, -230, -330
+TURN = 0.4
+P = lambda x, y, z=0: Vector((x / 100, -y / 100, z / 100))
+rnd = random.Random(5)
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+sc = bpy.context.scene
+col = sc.collection
+
+
+# ---- helpers
+def mat(name, color=(1, 1, 1), rough=.5, metal=0, coat=0, trans=0, ior=1.45, sss=0, emit=None, strength=1, image=None, bump=None, vcol=False, sssr=(1, .35, .2), sssc=.1):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    n, l = m.node_tree.nodes, m.node_tree.links
+    b = next(x for x in n if x.type == 'BSDF_PRINCIPLED')
+    if isinstance(color, str):
+        c = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        color = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in c]
+    b.inputs['Base Color'].default_value = (*color, 1)
+    b.inputs['Roughness'].default_value = rough
+    b.inputs['Metallic'].default_value = metal
+    b.inputs['Coat Weight'].default_value = coat
+    b.inputs['Coat Roughness'].default_value = .08
+    b.inputs['Transmission Weight'].default_value = trans
+    b.inputs['IOR'].default_value = ior
+    if sss:
+        b.inputs['Subsurface Weight'].default_value = sss
+        b.inputs['Subsurface Radius'].default_value = sssr
+        b.inputs['Subsurface Scale'].default_value = sssc
+    if image:
+        t = n.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(T + image, check_existing=True)
+        l.new(t.outputs['Color'], b.inputs['Emission Color' if emit == 'image' else 'Base Color'])
+        if emit == 'image': b.inputs['Emission Strength'].default_value = strength; b.inputs['Base Color'].default_value = (0, 0, 0, 1)
+    if vcol:
+        a = n.new('ShaderNodeVertexColor'); a.layer_name = 'Col'; l.new(a.outputs['Color'], b.inputs['Base Color'])
+    if emit and emit != 'image':
+        b.inputs['Emission Color'].default_value = (*emit, 1); b.inputs['Emission Strength'].default_value = strength
+    if bump:
+        scale, depth, detail = bump
+        c = n.new('ShaderNodeTexCoord'); t = n.new('ShaderNodeTexNoise'); t.inputs['Scale'].default_value = scale; t.inputs['Detail'].default_value = detail
+        q = n.new('ShaderNodeBump'); q.inputs['Strength'].default_value = depth; q.inputs['Distance'].default_value = .02
+        l.new(c.outputs['Object'], t.inputs['Vector']); l.new(t.outputs[0], q.inputs['Height']); l.new(q.outputs['Normal'], b.inputs['Normal'])
+    return m
+
+
+GROUP = {}
+
+
+def add(name, mesh, material, group, smooth=True):
+    o = bpy.data.objects.new(name, mesh)
+    col.objects.link(o)
+    if material: mesh.materials.append(material)
+    if smooth:
+        for p in mesh.polygons: p.use_smooth = True
+    GROUP.setdefault(group, []).append(o)
+    return o
+
+
+def mesh_of(verts, faces):
+    m = bpy.data.meshes.new('m'); m.from_pydata([tuple(v) for v in verts], [], faces); m.update()
+    return m
+
+
+def box(x0, x1, y0, y1, z0, z1, material, group, bevel=0, seg=4, name='box'):
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1)
+    a, b = P(x0, y1, z0), P(x1, y0, z1)
+    for v in bm.verts: v.co = Vector([a[i] + (v.co[i] + .5) * (b[i] - a[i]) for i in range(3)])
+    if bevel: bmesh.ops.bevel(bm, geom=bm.edges[:] + bm.verts[:], offset=bevel / 100, segments=seg, profile=.5, affect='EDGES')
+    m = bpy.data.meshes.new(name); bm.to_mesh(m); bm.free()
+    o = add(name, m, material, group)
+    if bevel:
+        w = o.modifiers.new('n', 'WEIGHTED_NORMAL'); w.keep_sharp = True
+    return o
+
+
+def lathe(x, y, profile, material, group, n=96, z=0, sub=True, name='lathe'):
+    """profile: [(radius, height)], from the bottom up."""
+    verts, faces = [], []
+    for r, h in profile:
+        for i in range(n):
+            a = 2 * math.pi * i / n; verts.append(P(x + r * math.cos(a), y + r * math.sin(a), z + h))
+    for j in range(len(profile) - 1):
+        for i in range(n):
+            k = (i + 1) % n; faces.append((j * n + i, (j + 1) * n + i, (j + 1) * n + k, j * n + k))
+    m = mesh_of(verts, faces); bm = bmesh.new(); bm.from_mesh(m); bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-6); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(m); bm.free()
+    o = add(name, m, material, group); m.set_sharp_from_angle(angle=.6); return o
+
+
+def curve(points, k=6):
+    """Catmull-Rom through (r, h) points, for soft lathe profiles."""
+    pts = [points[0]] + points + [points[-1]]; res = []
+    for i in range(1, len(pts) - 2):
+        a, b, c, d = pts[i - 1:i + 3]
+        for s in range(k):
+            t = s / k
+            res.append(tuple(.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t ** 3) for j in (0, 1)))
+    return [(max(0, r), h) for r, h in res + [points[-1]]]
+
+
+def rounded(x0, x1, y0, y1, r, n=14):
+    pts = []
+    for cx, cy, a0 in ((x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180), (x1 - r, y0 + r, 270)):
+        for i in range(n + 1):
+            a = math.radians(a0 + 90 * i / n); pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
+
+
+def slab(outline, profile, material, group, name='slab'):
+    """A flat shape with a moulded edge. profile: [(outset, z)] from the bottom up; closed on top."""
+    n = len(outline); verts, faces = [], []
+    cx, cy = sum(p[0] for p in outline) / n, sum(p[1] for p in outline) / n
+    normals = []
+    for i in range(n):
+        (ax, ay), (bx, by) = outline[i - 1], outline[(i + 1) % n]
+        dx, dy = bx - ax, by - ay; q = math.hypot(dx, dy) or 1; normals.append((dy / q, -dx / q))
+    for off, z in profile:
+        for (px, py), (nx, ny) in zip(outline, normals): verts.append(P(px + nx * off, py + ny * off, z))
+    for j in range(len(profile) - 1):
+        for i in range(n):
+            k = (i + 1) % n; faces.append((j * n + i, j * n + k, (j + 1) * n + k, (j + 1) * n + i))
+    faces.append(tuple((len(profile) - 1) * n + i for i in range(n)))
+    m = mesh_of(verts, faces)
+    bm = bmesh.new(); bm.from_mesh(m); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(m); bm.free()
+    o = add(name, m, material, group)
+    m.polygons[len(m.polygons) - 1].use_smooth = False
+    return o
+
+
+def sheet(cx, cy, w, h, angle, z, image, group, bend=0, material=None, tilt=0):
+    """A card or a piece of paper with a picture on it, slightly curled."""
+    nx, ny = 14, 18; verts, faces, uv = [], [], []
+    for j in range(ny + 1):
+        for i in range(nx + 1):
+            u, v = i / nx, j / ny; a, b = (u - .5) * w, (v - .5) * h
+            zz = z + bend * ((2 * u - 1) ** 2 * .6 + (2 * v - 1) ** 2) + tilt * u
+            verts.append(P(cx + a * math.cos(angle) - b * math.sin(angle), cy + a * math.sin(angle) + b * math.cos(angle), zz)); uv.append((u, 1 - v))
+    for j in range(ny):
+        for i in range(nx): k = j * (nx + 1) + i; faces.append((k, k + nx + 1, k + nx + 2, k + 1))
+    m = mesh_of(verts, faces); lay = m.uv_layers.new(name='uv')
+    for lp in m.loops: lay.data[lp.index].uv = uv[lp.vertex_index]
+    o = add('sheet', m, material or mat(image, rough=.35, image=image, coat=.15), group)
+    s = o.modifiers.new('s', 'SOLIDIFY'); s.thickness = .009; s.offset = -1
+    return o
+
+
+def tube(points, r, material, group, closed=False):
+    c = bpy.data.curves.new('tube', 'CURVE'); c.dimensions = '3D'; c.bevel_depth = r / 100; c.bevel_resolution = 6; c.resolution_u = 12
+    s = c.splines.new('NURBS'); s.points.add(len(points) - 1)
+    for p, q in zip(s.points, points): p.co = (*P(*q), 1)
+    s.use_endpoint_u = not closed; s.use_cyclic_u = closed; s.order_u = 4
+    o = bpy.data.objects.new('tube', c); col.objects.link(o); c.materials.append(material); GROUP.setdefault(group, []).append(o)
+    return o
+
+
+chrome = mat('chrome', (.86, .87, .88), .09, 1)
+steel = mat('steel', (.8, .81, .82), .22, 1)
+
+# ---- room
+def build_room():
+    wall = mat('wall', '#14545a', .55, bump=(9, .12, 4))
+    box(-1500, 2300, WALL - 40, WALL, FLOOR, 900, wall, 'room')
+    # dado: cream gloss tiles with a chrome strip on top
+    tile = mat('tile', '#ead9bd', .16, coat=.5)
+    grout = mat('grout', '#7a6a58', .9)
+    box(-1500, 2300, WALL, WALL + 3, FLOOR, -8, grout, 'room')
+    for r in range(6):
+        for i in range(-16, 34):
+            x = i * 62 + (31 if r % 2 else 0)
+            if -140 < x < 760 and r < 5: continue
+            box(x + 1.5, x + 60.5, WALL, WALL + 7, FLOOR + 2 + r * 36, FLOOR + 35 + r * 36, tile, 'room', 2, 2)
+    box(-1500, 2300, WALL, WALL + 10, -12, 2, chrome, 'room', 3)
+    # window
+    fx0, fx1, fz0, fz1 = -40, 350, 60, 330
+    paint = mat('paint', '#f3e3c8', .3, coat=.3)
+    for a in ((fx0 - 16, fx1 + 16, fz1, fz1 + 16), (fx0 - 16, fx1 + 16, fz0 - 16, fz0), (fx0 - 16, fx0, fz0, fz1), (fx1, fx1 + 16, fz0, fz1), (150, 160, fz0, fz1)):
+        box(a[0], a[1], WALL - 4, WALL + 12, a[2], a[3], paint, 'room', 3)
+    box(fx0 - 26, fx1 + 26, WALL, WALL + 30, fz0 - 24, fz0 - 15, paint, 'room', 3)
+    m = mesh_of([P(fx0, WALL + 1, fz0), P(fx1, WALL + 1, fz0), P(fx1, WALL + 1, fz1), P(fx0, WALL + 1, fz1)], [(0, 1, 2, 3)])
+    lay = m.uv_layers.new(name='uv')
+    for lp, q in zip(m.loops, ((0, 0), (1, 0), (1, 1), (0, 1))): lay.data[lp.index].uv = q
+    add('street', m, mat('street', rough=.06, image='street.png', emit='image', strength=1.5, coat=1), 'room', False)
+    # neon
+    def neon(text, x, z, size, color, strength):
+        c = bpy.data.curves.new('neon', 'FONT'); c.body = text; c.font = bpy.data.fonts.load(T + 'shrikhand.ttf', check_existing=True)
+        c.size = size / 100; c.fill_mode = 'NONE'; c.bevel_depth = .018; c.bevel_resolution = 4; c.align_x = 'CENTER'
+        o = bpy.data.objects.new('neon', c); col.objects.link(o); o.location = P(x, WALL + 16, z); o.rotation_euler = (math.pi / 2, 0, 0)
+        c.materials.append(mat('neon' + text, (0, 0, 0), emit=color, strength=strength)); GROUP['room'].append(o)
+    neon('Diner', 520, 170, 120, (1, .12, .1), 9)
+    tube([(400, WALL + 14, 150), (520, WALL + 14, 128), (640, WALL + 14, 150)], 2.2, mat('neon2', (0, 0, 0), emit=(.1, .9, .8), strength=9), 'room')
+    # framed prints
+    for x, z, w, h, c1, c2 in ((-190, 130, 100, 130, '#e2a63a', '#7b2a1d'), (740, 150, 110, 140, '#d9604c', '#f5e2c0'), (890, 120, 90, 110, '#3f8f8a', '#f2c25a')):
+        box(x, x + w, WALL, WALL + 8, z, z + h, mat('frame', '#2a1a12', .3, coat=.4), 'room', 2)
+        box(x + 7, x + w - 7, WALL + 7, WALL + 9, z + 7, z + h - 7, mat('print', c1, .4), 'room')
+        d = lathe(0, 0, [(0, 0), (w * .27, 0), (w * .27, 1), (0, 1)], mat('dot', c2, .4), 'room')
+        d.data.transform(Matrix.Rotation(math.pi / 2, 4, 'X')); d.location = P(x + w / 2, WALL + 10, z + h / 2)
+    # floor
+    dark, light, gap = mat('dark', '#3a1216', .14, coat=.3, bump=(3, .05, 3)), mat('light', '#e4d2b4', .14, coat=.3, bump=(3, .05, 3)), mat('gap', '#1a0e0c', .8)
+    box(-1500, 2300, WALL, 1700, FLOOR - 12, FLOOR - 1, gap, 'room')
+    s = 92
+    for i in range(-15, 24):
+        for j in range(0, 19):
+            box(i * s + .8, (i + 1) * s - .8, WALL + j * s + .8, WALL + (j + 1) * s - .8, FLOOR - 6, FLOOR, dark if (i + j) % 2 else light, 'room', 1, 2)
+
+
+def build_bench():
+    vinyl = mat('vinyl', '#a3120f', .27, coat=.35, bump=(28, .1, 5))
+    piping = mat('piping', '#f0dcbc', .35, coat=.3)
+    x0, n, w = -120, 17, 52
+    for i in range(n): # channel-tufted back
+        x = x0 + i * w
+        verts, faces = [], []; NA, NZ = 14, 26
+        for j in range(NZ + 1):
+            v = j / NZ; z = -128 + v * 176
+            puff = min(1, (1 - v) / .10) ** .5 if v > .9 else 1
+            puff *= min(1, v / .06) ** .5 if v < .06 else 1
+            for a in range(NA + 1):
+                t = a / NA; bulge = math.sin(math.pi * t) ** .55 * 21 * (.25 + .75 * puff) * (1 + .05 * noise.noise((x * .02, z * .02, t)))
+                verts.append(P(x + t * w, WALL + 34 + (1 - v) * 14 + bulge, z))
+        for j in range(NZ):
+            for a in range(NA): k = j * (NA + 1) + a; faces.append((k, k + NA + 1, k + NA + 2, k + 1))
+        add('tuft', mesh_of(verts, faces), vinyl, 'room')
+    end = x0 + n * w
+    box(x0 - 14, end + 14, WALL, WALL + 38, FLOOR, 46, vinyl, 'room', 8)
+    tube([(x0 - 10, WALL + 38, 47), (x0, WALL + 40, 49), (200, WALL + 40, 49), (end, WALL + 40, 49), (end + 10, WALL + 38, 47)], 4.5, piping, 'room')
+    for a, b in ((x0, x0 + n * w / 2 - 1), (x0 + n * w / 2 + 1, end)): box(a, b, WALL + 40, WALL + 190, -158, -112, vinyl, 'room', 15, 6)
+    box(x0, end, WALL + 40, WALL + 176, FLOOR + 14, -156, mat('plinth', '#2a1210', .4), 'room', 3)
+    box(x0, end, WALL + 40, WALL + 182, FLOOR, FLOOR + 16, chrome, 'room', 2)
+
+
+def build_lamp():
+    enamel, inside = mat('enamel', '#b81d18', .16, coat=.8), mat('inside', '#fff3dc', .5, emit=(1, .78, .48), strength=1.6)
+    x, y, z = 330, 20, 372
+    out = curve([(13, 66), (17, 58), (22, 46), (48, 34), (80, 12), (88, 0)])
+    lathe(x, y, out, enamel, 'lamp', z=z); lathe(x, y, [(r - 1.6, h - .8) for r, h in out], inside, 'lamp', z=z)
+    lathe(x, y, curve([(88, 0), (89.5, -1), (87, -2)], 3), chrome, 'lamp', z=z)
+    lathe(x, y, [(0, 84), (6, 83), (8, 76), (13, 74), (13, 64)], chrome, 'lamp', z=z)
+    lathe(x, y, curve([(0, -12), (13, -8), (17, 3), (12, 15), (7, 24)]), mat('bulb', (1, 1, 1), emit=(1, .82, .55), strength=14), 'lamp', z=z + 8)
+    tube([(x, y, z + 80), (x, y, z + 300), (x, y, z + 700)], 1.6, mat('cord', '#15110f', .6), 'lamp')
+
+
+# ---- table
+def build_table():
+    top = mat('top', (.8, .8, .8), .2, coat=.35)
+    o = rounded(-22, W + 22, BACK, H + FRONT, 30)
+    prof = [(-30, -26), (4, -26), (7, -24.5)]
+    for i in range(4): z = -23 + i * 5.2; prof += [(7.5, z), (9, z + 1.2), (9, z + 3), (7.5, z + 4.2), (6.4, z + 4.7)]
+    prof += [(7.5, -2), (7.2, -.6), (5.5, .6), (2.6, 1), (.6, .5), (0, 0)]
+    slab(o, prof, steel, 'table', 'edge')
+    slab(o, [(-.2, -1), (-.2, .15)], top, 'table', 'top')
+    lathe(W / 2, 120, curve([(120, 0), (121, 4), (112, 10), (60, 17), (24, 26), (17, 44)]) + [(17, 200)], chrome, 'table', z=FLOOR)
+    for x0 in (0, W - W * .28):
+        x1 = x0 + W * .28
+        slab(rounded(x0 + 6, x1 - 6, 6, H - 6, 5, 6), [(0, .1), (0, .9), (-.4, 1.2)], mat('paper', (.86, .86, .86), .7), 'mats', 'mat')
+
+
+def build_things():
+    # flat things, rendered with the table so their shadows are right
+    g = 'things'
+    for x, y, a, z, im in ((W * .405, H + 64, -.42, .8, 'c1'), (W * .47, H + 56, -.13, 1.7, 'c2'), (W * .535, H + 60, .17, 2.6, 'c3')): sheet(x, y, 62, 87, a, z, im + '.png', g, 1.2)
+    sheet(W * .30, -72, 62, 87, 1.25, .8, 'back.png', g, 1); sheet(W * .345, -58, 62, 87, .55, 1.8, 'c5.png', g, 1.6)
+    sheet(W * .925, -58, 64, 98, -.2, 1, 'bill.png', g, 2.6, mat('bill', rough=.75, image='bill.png'))
+    gold = mat('gold', (.86, .55, .16), .22, 1, bump=(60, .08, 2)); copper = mat('copper', (.72, .33, .18), .28, 1, bump=(60, .08, 2)); silver = mat('silverc', (.75, .76, .78), .24, 1, bump=(60, .08, 2))
+    for x, y, z, r, m in ((W * .99, 6, 0, 13, copper), (W * .965, -4, 0, 15, silver), (W * .972, -2, 3.4, 13, gold)):
+        lathe(x, y, [(0, 0), (r - .6, 0), (r, .6), (r, 2.6), (r - .6, 3.2), (r - 2.2, 3.2), (r - 2.6, 2.6), (0, 2.6)], m, g, z=z)
+    # napkin holder
+    x, y = W * .5, -92
+    box(x, x + 82, y, y + 36, 3, 66, chrome, g, 7, 6); box(x - 5, x + 87, y - 4, y + 40, 0, 5, chrome, g, 2)
+    box(x + 11, x + 71, y + 35, y + 38, 12, 57, mat('napkin', '#fbf7ee', .9), g, 1.2)
+    for k in range(3): box(x + 15 + k, x + 67 - k, y + 37 + k * 1.2, y + 38.6 + k * 1.2, 14 + k * 2, 50 - k * 5, mat('napkin%d' % k, '#f4efe4', .9), g, .7)
+    # sauces
+    def sauce(x, y, c, cap):
+        lathe(x, y, curve([(0, 0), (15, 0), (18.5, 2), (19, 8), (19, 52), (18, 60), (12.5, 67), (12, 70)]), mat('sauce' + c, c, .32, sss=.25, sssr=(1, .3, .1), sssc=.05, coat=.2), g)
+        for i in range(3): lathe(x, y, curve([(13.4, 0), (14, 1.2), (13.4, 2.4)], 4), mat('cap' + cap, cap, .35), g, z=69 + i * 2.6)
+        lathe(x, y, curve([(13, 0), (13, 3), (6.5, 7), (4.2, 18), (2.4, 25), (0, 25.5)]), mat('cap' + cap, cap, .35), g, z=77)
+    sauce(W * .69, -88, '#b3120e', '#b3120e'); sauce(W * .757, -72, '#e09a12', '#e09a12')
+    # glass shakers
+    glass = mat('glass', (1, 1, 1), .02, trans=1, ior=1.13, coat=1)
+    for x, y, fill in ((W * .668, -34, '#f6f4ee'), (W * .722, -22, '#2c2622')):
+        lathe(x, y, curve([(0, 0), (11.5, 0), (13, 1.5), (13, 6), (11, 24), (9.6, 29)]), glass, g, n=10)
+        lathe(x, y, [(0, 1.6), (11, 1.6), (10, 17), (0, 18.5)], mat('fill' + fill, fill, .95, bump=(160, .6, 2)), g)
+        lathe(x, y, curve([(10.6, 27), (11, 29), (11, 35), (8.5, 40.5), (0, 42)]), chrome, g)
+    # coffee
+    x, y = W * .125, -62
+    china = mat('china', '#f7f1e6', .12, coat=.6, sss=.1, sssc=.03)
+    red = mat('band', '#b8201b', .15, coat=.6)
+    lathe(x, y, curve([(0, 1), (20, 1), (24, 2), (40, 7), (47, 11), (47.6, 12.2), (46, 12.6), (38, 9), (24, 4.6), (20, 4), (0, 4)]), china, g)
+    cup = [(0, 4.4), (14, 4.4), (15, 6), (20, 13), (25.4, 26), (27.6, 40), (28, 43), (27.2, 44), (26, 43), (25.6, 39), (23.4, 26), (17, 13), (0, 9)]
+    lathe(x, y, curve(cup), china, g); lathe(x, y, curve([(27.35, 34), (27.9, 36), (28.1, 38)]), red, g); lathe(x, y, curve([(41.5, 8.6), (43.5, 9.8), (45.4, 11.4)]), red, g, z=.5)
+    lathe(x, y, [(0, 38), (22, 38), (25.2, 38.4)], mat('coffee', '#2a0f05', .05, coat=1), g)
+    tube([(x + 24, y + 6, 36), (x + 36, y + 10, 39), (x + 44, y + 12, 31), (x + 40, y + 11, 20), (x + 28, y + 7, 16), (x + 20, y + 4, 17)], 3.3, china, g)
+    # teaspoon on the saucer
+    tube([(x - 34, y + 22, 13), (x - 8, y + 36, 12), (x + 14, y + 47, 15), (x + 30, y + 55, 17)], 1.5, chrome, g)
+    sp = lathe(0, 0, curve([(0, 0), (6, .8), (8.4, 3), (8, 3.4), (5.6, 1.6), (0, 1)]), chrome, g); sp.scale = (1.35, .9, 1); sp.location = P(x - 40, y + 19, 11); sp.rotation_euler = (0, 0, -.5)
+    # cherry milkshake
+    x, y = W * .845, -84
+    lathe(x, y, curve([(0, 0), (20, 0), (22, 2), (14, 6), (6.5, 11), (7, 16), (15, 24), (20, 42), (25, 78), (27.5, 96), (28.2, 97.5), (26.6, 97.5), (24, 80), (18.6, 42), (13, 25), (0, 19)]), glass, g, n=128)
+    lathe(x, y, curve([(0, 19.6), (13.3, 26), (19.2, 42), (24.4, 78), (25.4, 88), (0, 90)]), mat('shake', '#e58a94', .3, sss=.5, sssr=(1, .4, .4), sssc=.1), g)
+    cream = mat('cream', '#fff4e2', .45, sss=.4, sssc=.08)
+    v, f, N, M = [], [], 120, 60 # swirl of cream
+    for j in range(M + 1):
+        t = j / M; r0 = 26 * (1 - t) ** .75
+        for i in range(N): a = 2 * math.pi * i / N; r = r0 * (1 + .13 * math.cos(6 * a + t * 9)); v.append(P(x + r * math.cos(a), y + r * math.sin(a), 88 + 33 * t + 2 * math.sin(t * 20) * (1 - t)))
+    for j in range(M):
+        for i in range(N): k = (i + 1) % N; f.append((j * N + i, (j + 1) * N + i, (j + 1) * N + k, j * N + k))
+    add('cream', mesh_of(v, f), cream, g)
+    lathe(x + 1, y, curve([(0, 0), (5, 1), (8, 6), (7.4, 11), (3, 14), (0, 12.6)]), mat('cherry', '#a00812', .08, coat=1, sss=.2, sssc=.03), g, z=117)
+    tube([(x + 1, y, 129), (x + 3, y - 2, 140), (x + 9, y - 4, 150)], .7, mat('stem', '#4d3a14', .5), g)
+    straw = mat('straw', '#f7f1e6', .3)
+    tube([(x - 8, y - 6, 84), (x - 16, y - 12, 118), (x - 25, y - 18, 154)], 3, straw, g)
+    for i in range(6): t = i / 6; tube([(x - 13 - 12 * t - .6, y - 9.7 - 8.2 * t, 105 + 49 * t - 2), (x - 13 - 12 * t - .9, y - 9.9 - 8.2 * t, 105 + 49 * t + .4), (x - 13 - 12 * t - 1.4, y - 10.2 - 8.2 * t, 105 + 49 * t + 2)], 3.12, mat('stripe', '#c21a1a', .3), g)
+
+
+# ---- hands
+def smin(a, b, k): h = np.clip(.5 + .5 * (b - a) / k, 0, 1); return b + (a - b) * h - k * h * (1 - h)
+
+
+def cone(p, a, b, ra, rb):
+    a, b = np.array(a, float), np.array(b, float); d = b - a
+    t = np.clip(((p - a) @ d) / (d @ d), 0, 1)
+    return np.linalg.norm(p - (a + t[..., None] * d), axis=-1) - (ra + (rb - ra) * t)
+
+
+def build_hand(side, pressed):
+    from skimage.measure import marching_cubes
+    s = 1 if side == 'L' else -1
+    lift = 0 if pressed else 1
+    # index: tip, end joint, middle joint, knuckle
+    ix = [((0, 5, 10), 9.2), ((1, 27, 20), 10.3), ((4, 60, 33), 11.6), ((5, 112, 38), 14)] if pressed else \
+         [((1, 0, 17), 9.2), ((2, 25, 28), 10.3), ((4, 60, 38), 11.6), ((5, 112, 38), 14)]
+    fingers = [ix,
+        [((-17, 88, 13), 9.6), ((-18, 66, 17), 10.8), ((-18, 66, 40), 11.9), ((-17, 106, 42), 14.6)],
+        [((-38, 94, 12), 9.2), ((-39, 73, 15), 10.2), ((-39, 74, 37), 11.2), ((-38, 112, 39), 14)],
+        [((-56, 102, 11), 8), ((-57, 87, 12), 8.8), ((-57, 88, 31), 9.6), ((-56, 122, 34), 12)]]
+    res = 1.25
+    lo, hi = np.array([-90, -14, -4]), np.array([62, 290, 66])
+    ax = [np.arange(lo[i], hi[i], res) for i in range(3)]
+    p = np.stack(np.meshgrid(*ax, indexing='ij'), -1)
+    d = None
+    U = lambda e, k: e if d is None else smin(d, e, k)
+    for q, w, r in (((5, 112, 36), (-6, 200, 29), 17), ((-17, 106, 40), (-18, 200, 31), 18), ((-38, 112, 37), (-29, 200, 30), 17), ((-55, 122, 32), (-40, 200, 27), 15)):
+        d = U(cone(p, q, w, 13.5, r), 12)
+    d = U(cone(p, (12, 178, 22), (31, 142, 19), 18, 14), 14) # base of the thumb
+    d = U(cone(p, (-20, 196, 29), (-20, 300, 30), 24, 27), 16) # wrist
+    d = U(cone(p, (-38, 196, 30), (-37, 215, 33), 8, 4), 9) # wrist bone
+    for a in ((3, 100), (-17, 94), (-37, 100), (-54, 112)): d = U(cone(p, (a[0], a[1] + 10, 48 - (a[0] < -45) * 8), (a[0] * .7 - 3, a[1] + 78, 41), 4.5, 3), 9) # tendons
+    for f in fingers:
+        e = None
+        for (a, ra), (b, rb) in zip(f, f[1:]):
+            c = cone(p, a, b, ra, rb); e = c if e is None else smin(e, c, 3)
+        e = smin(e, np.linalg.norm(p - (np.array(f[2][0]) + (0, 0, 2.2)), axis=-1) - f[2][1] * .93, 4)
+        d = smin(d, e, 5.5)
+    th = [((25, 88, 11), 10), ((35, 110, 15), 11.8), ((31, 144, 20), 13.6)]
+    e = smin(cone(p, th[0][0], th[1][0], 10, 11.6), cone(p, th[1][0], th[2][0], 11.6, 14), 3); d = smin(d, e, 7)
+    # creases over the joints
+    for f, js in ((fingers[0], (1, 2)), (fingers[1], (2,)), (fingers[2], (2,)), (fingers[3], (2,)), (th, (1,))):
+        for j in js:
+            a, b = np.array(f[j - 1][0], float), np.array(f[min(j + 1, len(f) - 1)][0], float); c = np.array(f[j][0], float); t = (b - a) / np.linalg.norm(b - a)
+            u = (p - c) @ t; near = np.exp(-(np.linalg.norm(p - c, axis=-1) / 15) ** 4); top = np.clip((p[..., 2] - c[2]) / 8, 0, 1)
+            for o in (-3.4, 0, 3.4): d = d + .55 * np.exp(-((u - o) / .9) ** 2) * near * top
+    # nails sit in a shallow bed
+    nails = []
+    for (a, b, r, up) in ((ix[0][0], ix[1][0], 9.2, (0, 0, 1)), (th[0][0], th[1][0], 10, (.75, -.1, .65))):
+        a, b = np.array(a, float), np.array(b, float); y = (b - a) / np.linalg.norm(b - a); z = np.array(up, float); z -= y * (z @ y); z /= np.linalg.norm(z); x = np.cross(y, z)
+        nails.append((a + z * (r - 3.3) + y * .5, x, y, z, r))
+    for c, x, y, z, r in nails:
+        q = p - c; e = np.sqrt(((q @ x) / (r * .74)) ** 2 + ((q @ y) / (r * 1.0)) ** 2 + ((q @ z) / 4.4) ** 2) - 1
+        d = d + .7 * np.exp(-((e) / .14) ** 2) * (np.abs(q @ z) < 7)
+    v, f, _, _ = marching_cubes(d, 0, spacing=(res,) * 3); v += lo
+    keep = v[:, 1] < 287
+    m = mesh_of([P(a * s, b, c) for a, b, c in v], [tuple(t if s > 0 else t[::-1]) for t in f.tolist()])
+    bm = bmesh.new(); bm.from_mesh(m); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(m); bm.free()
+    # colour: redder at tips and knuckles
+    vc = m.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+    base, warm, pale = np.array([.62, .315, .19]), np.array([.62, .2, .125]), np.array([.68, .38, .25])
+    heat = np.zeros(len(v))
+    for fi in fingers + [th]:
+        for j, (c, r) in enumerate(fi[:4]): heat = np.maximum(heat, (.75 if j == 0 else .5) * np.exp(-(np.linalg.norm(v - np.array(c), axis=1) / (r * 1.35)) ** 2))
+    blot = np.array([noise.noise((a * .035, b * .035, c * .035)) for a, b, c in v]) * .22
+    k = np.clip(heat + np.clip(blot, 0, 1), 0, 1)[:, None]; c = base * (1 - k) + warm * k; q = np.clip(-blot, 0, 1)[:, None]; c = c * (1 - q) + pale * q
+    vc.data.foreach_set('color', np.concatenate([c, np.ones((len(v), 1))], 1).astype('f').ravel())
+    g = 'hand'
+    o = add('hand', m, mat('skin', rough=.42, sss=.35, sssr=(1, .32, .16), sssc=.055, vcol=True, bump=(46, .22, 6)), g)
+    sm = o.modifiers.new('s', 'SMOOTH'); sm.factor = .5; sm.iterations = 4
+    nail = mat('nail', '#e2a48c', .2, coat=.5, sss=.3, sssr=(1, .4, .3), sssc=.03)
+    for c, x, y, z, r in nails:
+        verts, faces = [], []; N, M = 24, 10
+        for j in range(M + 1):
+            q = j / M
+            for i in range(N):
+                a = 2 * math.pi * i / N; ca, sa = math.cos(a), math.sin(a); sup = (abs(ca) ** 3 + abs(sa) ** 3) ** (-1 / 3)
+                X, Y = ca * sup * q * r * .66, sa * sup * q * r * .86 - .6
+                Z = 3.2 - (X / (r * .74)) ** 2 * 2.6 - (Y / (r * 1.4)) ** 2 * 1.6 - (.8 if j == M else 0)
+                w = c + x * X + y * Y + z * Z; verts.append(P(w[0] * s, w[1], w[2]))
+        for j in range(M):
+            for i in range(N): k = (i + 1) % N; faces.append((j * N + i, j * N + k, (j + 1) * N + k, (j + 1) * N + i))
+        nm = mesh_of(verts, faces); bm = bmesh.new(); bm.from_mesh(nm); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(nm); bm.free()
+        add('nail', nm, nail, g)
+    # denim sleeve with a turned-up cuff
+    def sleeve(y0, y1, radius, material, folds, seed, closed=False):
+        NA, NV = 160, int((y1 - y0) / 2.2); verts, faces = [], []
+        for j in range(NV + 1):
+            t = j / NV; y = y0 + t * (y1 - y0); far = (y - 230) / 470
+            cx, cz = -21 + far * 95, 33 + far * 10
+            for i in range(NA):
+                a = 2 * math.pi * i / NA; r = radius(t, y)
+                if folds:
+                    n1 = noise.noise((math.cos(a) * 1.1 + seed, math.sin(a) * 1.1, y * .021)); n2 = noise.noise((math.cos(a) * 2 + 9, math.sin(a) * 2 + seed, y * .05))
+                    r += folds * (1.5 * (1 - abs(n1) * 2.6) ** 2 * (n1 > -.4) + .7 * n2)
+                verts.append(P((cx + r * math.cos(a)) * s, y, cz + r * .84 * math.sin(a)))
+        for j in range(NV):
+            for i in range(NA): k = (i + 1) % NA; faces.append((j * NA + i, j * NA + k, (j + 1) * NA + k, (j + 1) * NA + i))
+        me = mesh_of(verts, faces); bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(me); bm.free()
+        o = add('sleeve', me, material, g); q = o.modifiers.new('s', 'SOLIDIFY'); q.thickness = .02; q.offset = -1
+    def cloth(name, c1, c2, scale):
+        m = mat(name, c1, .85); n, l = m.node_tree.nodes, m.node_tree.links; b = next(x for x in n if x.type == 'BSDF_PRINCIPLED'); b.inputs['Sheen Weight'].default_value = .3
+        co = n.new('ShaderNodeTexCoord'); wv = n.new('ShaderNodeTexWave'); wv.bands_direction = 'DIAGONAL'; wv.inputs['Scale'].default_value = scale; wv.inputs['Distortion'].default_value = 1.2; wv.inputs['Detail'].default_value = 2
+        ns = n.new('ShaderNodeTexNoise'); ns.inputs['Scale'].default_value = 7; ns.inputs['Detail'].default_value = 6
+        mx = n.new('ShaderNodeMix'); mx.data_type = 'RGBA'; r = n.new('ShaderNodeMath'); r.operation = 'MULTIPLY_ADD'; r.inputs[1].default_value = .45
+        hexc = lambda c: (*[(int(c[i:i + 2], 16) / 255) ** 2.2 for i in (1, 3, 5)], 1)
+        l.new(co.outputs['Object'], wv.inputs['Vector']); l.new(co.outputs['Object'], ns.inputs['Vector']); l.new(wv.outputs['Fac'], r.inputs[0]); l.new(ns.outputs[0], r.inputs[2]); r.use_clamp = True
+        cs = [i for i in mx.inputs if i.type == 'RGBA']; cs[0].default_value = hexc(c1); cs[1].default_value = hexc(c2); l.new(r.outputs[0], mx.inputs[0]); l.new([o for o in mx.outputs if o.type == 'RGBA'][0], b.inputs['Base Color'])
+        q = n.new('ShaderNodeBump'); q.inputs['Strength'].default_value = .35; q.inputs['Distance'].default_value = .008; l.new(wv.outputs['Fac'], q.inputs['Height']); l.new(q.outputs['Normal'], b.inputs['Normal'])
+        return m
+    denim, turned = cloth('denim', '#1d3c6b', '#3f6da6', 26), cloth('turned', '#7f9cc0', '#a9c0da', 26)
+    sleeve(236, 960, lambda t, y: 38 + 15 * t, denim, 2.6, 3 if s > 0 else 14)
+    lip = lambda t, y: 45.5 + 3.2 * min(1, (t / .07) ** .5 if t < .07 else ((1 - t) / .07) ** .5 if t > .93 else 1)
+    sleeve(214, 252, lip, turned, .7, 5)
+
+
+# ---- coins: faces painted by the game itself
+def build_coin(name, R=22):
+    metal = {'gold': 1, 'copper': 1, 'silver': 1, 'cap': .35}.get(name, 0)
+    m = mat('coin', rough=.26 if metal == 1 else .3 if metal else .5, metal=metal, image=f'coin-{name}.png', coat=.0 if metal == 1 else .3)
+    n, l = m.node_tree.nodes, m.node_tree.links; t = next(x for x in n if x.type == 'TEX_IMAGE'); b = next(x for x in n if x.type == 'BSDF_PRINCIPLED')
+    if metal == 1: # paint is darker than polished metal
+        g = n.new('ShaderNodeGamma'); g.inputs[1].default_value = .8; l.new(t.outputs['Color'], g.inputs[0]); l.new(g.outputs[0], b.inputs['Base Color'])
+    q = n.new('ShaderNodeBump'); q.inputs['Strength'].default_value = .5; q.inputs['Distance'].default_value = .012; l.new(t.outputs['Color'], q.inputs['Height']); l.new(q.outputs['Normal'], b.inputs['Normal'])
+    h = 6.5 if name in ('chip', 'cookie', 'cap') else 4.6
+    o = lathe(0, 0, [(0, .2), (R - .8, .2), (R, 1), (R, h - .9), (R - .3, h - .3), (R - .9, h), (R * .5, h), (0, h)] if name != 'cookie' else curve([(0, .2), (R - 2, .2), (R, 2.4), (R - 1.6, 5), (R * .6, 7), (0, 7.4)]), m, 'coin', n=160)
+    me = o.data; lay = me.uv_layers.new(name='uv')
+    for lp in me.loops: v = me.vertices[lp.vertex_index].co; lay.data[lp.index].uv = (.5 + v.x * 100 / R * .485, .5 + v.y * 100 / R * .485)
+    if name == 'cap':
+        for v in me.vertices:
+            r = math.hypot(v.co.x, v.co.y)
+            if r > R * .0095: a = math.atan2(v.co.y, v.co.x); f = 1 + .035 * math.cos(21 * a); v.co.x *= f; v.co.y *= f
+
+
+# ---- light and camera
+def light(kind, loc, energy, color, size, target=None, **kw):
+    d = bpy.data.lights.new('l', kind); d.energy = energy; d.color = color
+    if kind == 'AREA': d.shape = 'DISK'; d.size = size
+    else: d.shadow_soft_size = size
+    for k, v in kw.items(): setattr(d, k, v)
+    o = bpy.data.objects.new('l', d); col.objects.link(o); o.location = P(*loc)
+    if target: o.rotation_euler = (P(*target) - P(*loc)).to_track_quat('-Z', 'Y').to_euler()
+    return o
+
+
+light('SPOT', (330, 20, 384), 620, (1, .78, .5), .42, (320, 118, 0), spot_size=2.35, spot_blend=.65)
+light('AREA', (-350, 520, 620), 330, (1, .87, .72), 4.5, (300, 100, -40)) # soft warm fill from the room
+light('AREA', (1150, 420, 560), 130, (.42, .6, 1), 2.6, (420, 100, 0)) # cool street light
+light('AREA', (500, WALL + 60, 180), 26, (1, .2, .16), 1.2, (420, 60, 0)) # neon spill
+world = bpy.data.worlds.new('w'); sc.world = world; world.use_nodes = True
+bg = next(x for x in world.node_tree.nodes if x.type == 'BACKGROUND'); bg.inputs[0].default_value = (.22, .26, .36, 1); bg.inputs[1].default_value = .35
+
+c, s = math.cos(TURN), math.sin(TURN)
+right, up = Vector((c, s, 0)), Vector((-.6 * s, .6 * c, .8)); back = right.cross(up)
+
+
+def camera(centre, half, w, h):
+    """centre: a table point; the frame reaches half = (left, right, up, down) units around it."""
+    l, r, u, d = half
+    cam = bpy.data.cameras.new('c'); cam.type = 'ORTHO'; cam.ortho_scale = max(l + r, u + d) / 100; cam.clip_end = 200
+    o = bpy.data.objects.new('c', cam); col.objects.link(o); sc.camera = o
+    pos = P(*centre) + right * ((r - l) / 200) + up * ((u - d) / 200) + back * 40
+    o.matrix_world = Matrix((( right.x, up.x, back.x, pos.x), (right.y, up.y, back.y, pos.y), (right.z, up.z, back.z, pos.z), (0, 0, 0, 1)))
+    sc.render.resolution_x, sc.render.resolution_y = round((l + r) * ppu), round((u + d) * ppu)
+
+
+FRAME = (640, 820, 640, 620)
+sc.render.engine = 'CYCLES'; cy = sc.cycles; cy.device = 'CPU'; cy.samples = samples; cy.use_denoising = True; cy.denoiser = 'OPENIMAGEDENOISE'
+cy.use_adaptive_sampling = True; cy.adaptive_threshold = .015; cy.max_bounces = 10; cy.sample_clamp_indirect = 4; cy.caustics_reflective = False; cy.caustics_refractive = False
+sc.view_settings.view_transform = 'AgX'; sc.view_settings.look = 'AgX - Medium High Contrast'; sc.view_settings.exposure = .35
+sc.render.image_settings.file_format = 'PNG'; sc.render.filepath = out; sc.render.use_persistent_data = False
+CENTRE = (W / 2, (H + BACK + FRONT) / 2, 0)
+
+
+def hide(group, **flags):
+    for o in GROUP.get(group, []):
+        for k, v in flags.items(): setattr(o, k, v)
+
+
+kind, _, arg = layer.partition(':')
+if kind in ('room', 'things'):
+    build_room(); build_bench(); build_lamp(); build_table(); build_things(); camera(CENTRE, FRAME, 0, 0)
+    if kind == 'room': hide('things', visible_camera=False)
+    else:
+        sc.render.film_transparent = True; sc.render.image_settings.color_mode = 'RGBA'
+        for g in ('room', 'lamp', 'table', 'mats'): hide(g, is_holdout=True)
+        R = sc.render; R.use_border = True; R.border_min_x, R.border_max_x, R.border_min_y, R.border_max_y = .28, .71, .375, .68 # nothing to see elsewhere
+elif kind == 'all':
+    build_room(); build_bench(); build_lamp(); build_table(); build_things(); camera(CENTRE, FRAME, 0, 0)
+elif kind in ('hand', 'shadow'):
+    side, pose = arg.split('-'); at = (W * .14, H * .5) if side == 'L' else (W * .86, H * .5)
+    build_room(); build_bench(); build_lamp(); build_table(); build_hand(side, pose == 'press')
+    for o in GROUP['hand']: o.location = P(at[0], at[1], 5 if pose == 'press' else 12)
+    f = (420, 130, 90, 430) if side == 'L' else (520, 110, 90, 430)
+    camera((at[0], at[1], 0), f, 0, 0); sc.render.film_transparent = True; sc.render.image_settings.color_mode = 'RGBA'
+    if kind == 'hand':
+        for g in ('room', 'lamp', 'table', 'mats'): hide(g, visible_camera=False)
+    else:
+        hide('hand', visible_camera=False)
+        for g in ('room', 'lamp', 'table', 'mats'): hide(g, visible_camera=False)
+        box(-2000, 2600, -2000, 2600, -3, .2, mat('catch', (.8, .8, .8), .9), 'catch'); hide('catch', is_shadow_catcher=True); hide('table', hide_render=True); hide('mats', hide_render=True)
+elif kind == 'coin':
+    build_room(); build_lamp(); build_coin(arg)
+    for o in GROUP['coin']: o.location = P(W / 2, H / 2, 0)
+    camera((W / 2, H / 2, 0), (30, 30, 30, 24), 0, 0); sc.render.film_transparent = True; sc.render.image_settings.color_mode = 'RGBA'
+    for g in ('room', 'lamp'): hide(g, visible_camera=False)
+
+for o in col.objects:
+    if o.type == 'MESH' and o.data.materials and o.data.materials[0].name == 'glass': o.visible_shadow = False # let light into the glass
+if kind == 'icon':
+    top = mat('laminate', '#5fc4a8', .55); box(-900, 900, -900, 900, -10, 0, top, 'icon')
+    pm = mat('board', '#fff6e4', .6); box(-900, -17, -900, 900, 0, .9, pm, 'icon'); box(-24, -20, -900, 900, .9, 1, mat('trim', '#d23c32', .5), 'icon')
+    build_coin('gold', 40); GROUP['coin'][0].location = P(5, 0, 1); GROUP['coin'][0].rotation_euler = (0, 0, TURN); GROUP['coin'][0].scale = (1, 1, 1.7)
+    for o in [o for o in col.objects if o.type == 'LIGHT']: bpy.data.objects.remove(o)
+    light('AREA', (-160, -160, 260), 70, (1, .9, .76), 1.2, (0, 0, 0)); light('AREA', (260, 120, 160), 22, (.6, .75, 1), 1.6, (0, 0, 0)); light('AREA', (0, -330, 120), 40, (1, .85, .7), 2.4, (0, 0, 0))
+    camera((4, 0, 0), (50, 50, 50, 50), 0, 0)
+if 'ZOOM' in os.environ:
+    x, y, z, q = map(float, os.environ['ZOOM'].split(',')); camera((x, y, z), (q, q, q * .7, q * .7), 0, 0)
+bpy.ops.render.render(write_still=True)

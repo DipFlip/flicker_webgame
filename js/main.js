@@ -120,7 +120,7 @@ function layout() {
     if (wide) {
       const left = w - Math.max(20, side) - cardW;
       Object.assign(home, { left: `${left}px`, top: `${Math.max(8, (h - cardH) / 2)}px`, width: `${cardW}px` });
-      diner = new Room({ w, h, dpr, cx: left * 0.5, cy: h * 0.63, k: Math.min(left / 730, h / 480) });
+      diner = new Room({ w, h, dpr, cx: left * 0.5, cy: h * 0.65, k: Math.min(left / 780, h / 500) });
     } else {
       const top = h - cardH - Math.max(16, s.Bottom);
       Object.assign(home, { left: `${(w - cardW) / 2}px`, top: `${top}px`, width: `${cardW}px` });
@@ -373,7 +373,7 @@ function trail(c) {
 
 function draw() {
   g.setTransform(1, 0, 0, 1, 0, 0);
-  if (screen === 'menu') { diner.draw(g, world, coinArt); return; }
+  if (screen === 'menu') { diner.draw(g, world, skin('coin').id); return; }
   g.drawImage(room, 0, 0);
   g.setTransform(view.dpr, 0, 0, view.dpr, box.x * view.dpr, box.y * view.dpr);
   const s = match.scene, age = world.time - sceneAt;
@@ -481,3 +481,7 @@ document.fonts.load('20px Shrikhand').finally(() => {
   start(DEMO);
   requestAnimationFrame(frame);
 });
+Room.ready.then(redraw);
+
+// Offline play. Only works on the game's own address, over https.
+navigator.serviceWorker?.register('sw.js').catch(() => {});

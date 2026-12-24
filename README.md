@@ -16,6 +16,10 @@ Plain HTML, CSS and JavaScript with no build step. `npm start` serves the folder
 
 `npm test` has a bot play every skill test, in both phone orientations, to check that each can be finished.
 
+## Put it on a phone's home screen
+
+Serve it over https from its own address. On an iPhone open it in Safari, tap Share, then Add to Home Screen. It opens full screen with its own icon and works offline. The installed game keeps its own scores, separate from Safari's.
+
 ## Where things are
 
 | File | What it does |
@@ -26,7 +30,9 @@ Plain HTML, CSS and JavaScript with no build step. `npm start` serves the folder
 | `js/match.js` | Counting passes, judging catches |
 | `js/main.js` | Screens, touch input and drawing order |
 | `js/skins.js` | Coins, tables and boards, and what unlocks each |
-| `js/room.js` | The diner on the start screen, with two hands playing |
+| `js/room.js` | The diner on the start screen, with two hands playing. Puts the pictures in `img/` together with the chosen skins |
+| `tools/diner/` | The 3D scene those pictures, the icon and the launch screens are rendered from, with Blender. Run `render.sh` after changing it |
+| `sw.js`, `manifest.webmanifest`, `launch/` | Home screen install and offline play. New files in `js/` or `img/` must be listed in `sw.js` (a test checks) |
 | `js/purse.js` | The purse that new skins come out of |
-| `js/art.js`, `js/audio.js` | Everything drawn and heard, all generated in code |
+| `js/art.js`, `js/audio.js` | Everything else drawn and heard, all generated in code |
 | `js/bot.js` | Plays the demo on the menu and the tests |
