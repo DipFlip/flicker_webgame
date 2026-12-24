@@ -1,5 +1,5 @@
 // Plays the game with made-up fingers. Used for the demo behind the menu and by the tests.
-// aim(world, coin, side) returns {y, dir, speed, arc?} for the next flick.
+// aim(world, coin, side) returns {y, dir, speed} for the next flick.
 
 import { MAT_GRIP } from './physics.js';
 
@@ -63,10 +63,9 @@ export class Bot {
       job.px ??= job.x; job.py ??= job.y; job.last ??= w.time;
       const dt = w.time - job.last;
       job.last = w.time;
-      const len = s.speed * (u - settle), k = s.arc ?? 0;
-      const a = s.dir + k * len;
-      job.x += Math.cos(a) * s.speed * dt;
-      job.y += Math.sin(a) * s.speed * dt;
+      const len = s.speed * (u - settle);
+      job.x += Math.cos(s.dir) * s.speed * dt;
+      job.y += Math.sin(s.dir) * s.speed * dt;
       if (len > w.matW * 0.6) {
         w.fingerMove(job.id, job.x, job.y, w.time);
         w.fingerUp(job.id, w.time);

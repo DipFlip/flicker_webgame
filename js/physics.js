@@ -59,7 +59,7 @@ export class World {
   addCoin(side, y = this.H / 2) {
     const c = {
       x: side === 'L' ? this.matW * 0.5 : this.W - this.matW * 0.5, y,
-      vx: 0, vy: 0, angle: 0, spin: 0, curve: 0,
+      vx: 0, vy: 0, angle: 0, spin: 0,
       state: 'idle', held: null, from: null, crossY: null, railHits: 0, rimHits: 0, clinks: 0, hop: false,
       fall: 0, born: this.time, since: this.time, hist: [],
     };
@@ -110,7 +110,7 @@ export class World {
     best.held = f;
     best.state = 'held';
     best.since = this.time;
-    best.vx = best.vy = best.curve = 0;
+    best.vx = best.vy = 0;
     best.spin = 0;
     const from = best.from;
     best.from = null;
@@ -145,14 +145,9 @@ export class World {
 
     const swipe = readSwipe(f.samples, now);
     if (!swipe) return;
-    // Everyone's swipes bow a little. Only a clear arc bends the coin; the rest are meant straight.
-    const k = swipe.curve, dead = 1 / (this.W * 0.9), maxK = 1 / (this.W * 0.3);
-    c.curve = Math.abs(k) < dead ? 0 : clamp((k - Math.sign(k) * dead) * 1.2, -maxK, maxK);
-    // On an arc, carry the direction on from the middle of the stroke to where the finger let go.
-    const dir = swipe.dir + clamp(c.curve * swipe.ahead, -0.7, 0.7);
     const v = this.flickSpeed(swipe.speed);
-    this.launch(c, Math.cos(dir) * v, Math.sin(dir) * v, f.side);
-    c.spin = c.curve ? Math.sign(c.curve) * 22 : Math.sin(dir) * 5;
+    this.launch(c, Math.cos(swipe.dir) * v, Math.sin(swipe.dir) * v, f.side);
+    c.spin = Math.sin(swipe.dir) * 5; // only turns the picture; coins always slide straight
   }
 
   launch(c, vx, vy, side) {
@@ -218,8 +213,8 @@ export class World {
       let mu = side && c.from && side !== c.from ? MAT_GRIP : 1;
       for (const p of this.patches) if (Math.hypot(c.x - p.x, c.y - p.y) < p.r) mu = p.mu;
       const v2 = Math.max(0, v - this.friction * mu * h);
-      const a = c.curve * v * h, cos = Math.cos(a), sin = Math.sin(a), k = v2 / v;
-      [c.vx, c.vy] = [(c.vx * cos - c.vy * sin) * k, (c.vx * sin + c.vy * cos) * k];
+      c.vx *= v2 / v;
+      c.vy *= v2 / v;
       const x0 = c.x;
       c.x += c.vx * h;
       c.y += c.vy * h;
@@ -256,7 +251,6 @@ export class World {
       if (hit > this.rimHop) { c.hop = true; return; }
       c[p] = low ? r : size - r;
       c[v] *= -RIM_BOUNCE;
-      c.curve = 0;
       c.rimHits++;
       this.emit('clink', { coin: c, hit, kind: 'rim', x: p === 'x' ? (low ? 0 : size) : c.x, y: p === 'y' ? (low ? 0 : size) : c.y });
     }
@@ -267,7 +261,6 @@ export class World {
     if (c.y < r && c.vy < 0) c.y = r; else if (c.y > this.H - r && c.vy > 0) c.y = this.H - r; else return;
     const hit = Math.abs(c.vy);
     c.vy *= -0.82;
-    c.curve *= 0.3;
     c.railHits++;
     this.emit('clink', { coin: c, hit, kind: 'rail', x: c.x, y: c.y < this.H / 2 ? 0 : this.H });
   }
@@ -282,7 +275,6 @@ export class World {
     if (vn >= 0) return;
     c.vx -= 1.65 * vn * nx;
     c.vy -= 1.65 * vn * ny;
-    c.curve *= 0.3;
     c.spin += (c.vx * -ny + c.vy * nx) * 0.02;
     c.clinks++;
     if (c.state === 'idle') { c.state = 'slide'; c.since = this.time; }

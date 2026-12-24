@@ -25,17 +25,13 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
-#hud {
-  position: absolute; display: none; align-items: center; gap: 12px; height: 48px; padding: 0 10px 0 4px;
-  top: env(safe-area-inset-top); left: env(safe-area-inset-left); right: env(safe-area-inset-right);
+/* Sits between the mats, where hands never go. */
+#back {
+  position: absolute; display: none; width: 48px; height: 48px; transform: translateX(-50%); place-items: center; opacity: .75;
 }
-[data-screen="play"] #hud, [data-screen="panel"] #hud { display: flex; }
-#pause { width: 48px; height: 48px; display: grid; place-items: center; }
-#pause svg { width: 26px; stroke: var(--cream); stroke-width: 4; stroke-linecap: round; }
-#goal { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
-#goal-text { font-weight: 600; line-height: 1.05; }
-#count { font: 24px/1 Shrikhand, serif; color: #f4bf4f; white-space: nowrap; }
-#lives, .rating { display: flex; gap: 4px; }
+[data-screen="play"] #back { display: grid; }
+#back svg { width: 34px; padding: 6px; border-radius: 50%; background: #fffaf0; fill: none; stroke: var(--ink); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.rating { display: flex; gap: 4px; }
 .pip { width: 15px; height: 15px; border-radius: 50%; border: 2px solid var(--gold); }
 .pip.on { background: #f4bf4f; }
 

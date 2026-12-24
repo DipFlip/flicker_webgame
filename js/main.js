@@ -23,7 +23,6 @@ let view = { w: 0, h: 0, dpr: 1 }, box = { x: 0, y: 0, w: 1, h: 1 };
 let room, coinArt, sceneAt = 0;
 let effects = [];
 
-const money = (c) => (c < 100 ? `${c}¢` : `$${(c / 100).toFixed(2)}`);
 const pips = (n, of) => Array.from({ length: of }, (_, i) => `<i class="pip${i < n ? ' on' : ''}"></i>`).join('');
 const rating = (n) => `<span class="rating" role="img" aria-label="${n} of 3">${pips(n, 3)}</span>`;
 
@@ -53,13 +52,17 @@ function layout() {
       box = { x: 23, y: s.Top + th, w: w - 46, h: bh };
     }
   } else {
-    const top = s.Top + 54, room = h - top - Math.max(14, s.Bottom);
-    const tw = Math.min(w - side * 2 - 14, 1100), th = Math.min(room, wide ? tw * 0.62 : tw * 0.85);
-    box = { x: (w - tw) / 2, y: top + (room - th) * (wide ? 0.5 : 0.6), w: tw, h: th };
+    // Edge to edge, apart from the table's own rim and a little room for the notch and home bar.
+    const mx = Math.max(9, side - 22), mt = Math.max(9, s.Top), mb = Math.max(9, s.Bottom * 0.6);
+    const tw = w - mx * 2, room = h - mt - mb, th = Math.min(room, wide ? tw * 0.7 : tw * 0.9);
+    box = { x: mx, y: mt + (room - th) / 2, w: tw, h: th };
   }
   const hint = $('hint').style;
   hint.left = `${box.x + box.w / 2}px`;
   hint.top = `${box.y + box.h - 14}px`;
+
+  $('back').style.left = `${box.x + box.w * 0.28 + 28}px`;
+  $('back').style.top = `${box.y + 2}px`;
 
   if (world) {
     const kx = box.w / world.W, ky = box.h / world.H;
@@ -88,31 +91,24 @@ function start(next) {
   layout();
   world = new World(box.w, box.h, onWorld);
   match = new Match(world, level, onMatch);
-  if (level === DEMO) match.lives = Infinity;
   bot = level === DEMO ? new Bot(world, { sloppy: 16, pause: 0.5 }) : null;
   redraw();
-  if (screen === 'menu') renderMenu(); else renderHud();
+  if (screen === 'menu') renderMenu();
 }
 
 function renderMenu() {
-  $('rally-best').textContent = store.rally ? `Best ${money(store.rally)}` : 'Endless';
+  $('rally-best').textContent = store.run ? `Best run ${store.run}` : 'Endless';
   $('levels').innerHTML = LEVELS.map((l, i) =>
     `<li><button data-i="${i}"><span>${l.name}</span>${rating(store.stars[l.id] || 0)}</button></li>`).join('');
   $('sound').textContent = store.muted ? 'Sound is off' : 'Sound is on';
 }
 
-function renderHud() {
-  $('goal-text').textContent = level.goal;
-  $('count').textContent = level.rally ? money(match.score) : `${match.n}/${level.need}`;
-  $('lives').innerHTML = pips(match.lives, level.rally ? 3 : 5);
-  $('lives').setAttribute('aria-label', `${match.lives} coins left`);
-}
-
 function hint() {
   let text = '';
-  if (screen === 'play' && match && !match.over && !match.n && (level.id === 'first' || (level.rally && !store.rally))) {
-    const c = world.coins[0];
-    if (c?.state === 'slide' && c.from) text = 'Press it with your other finger';
+  if (screen === 'play' && !match.over && !match.n) {
+    const c = world.coins[0], learning = level.id === 'first' || (level.rally && !store.run);
+    if (!learning) text = match.startedAt === null ? level.goal ?? '' : '';
+    else if (c?.state === 'slide' && c.from) text = 'Press it with your other finger';
     else if (c?.state === 'held') text = 'Swipe across and let go';
     else if (c?.state === 'idle') text = 'Put a finger on the coin';
   }
@@ -140,33 +136,17 @@ function panel(title, text, buttons, stars) {
   }));
 }
 
-function pause() {
-  if (screen !== 'play' || match.over) return;
-  panel('Paused', level.name === 'Rally' ? `${money(match.score)} so far` : level.goal, [
-    ['Resume', () => { screen = 'play'; document.body.dataset.screen = screen; }],
-    ['Restart', () => start(level)],
-    ['Menu', () => start(DEMO)],
-  ]);
-}
-
-function finished({ won, stars }) {
+function finished({ stars }) {
   const round = match;
   setTimeout(() => {
     if (match !== round || screen !== 'play') return;
     const menu = ['Menu', () => start(DEMO)], again = ['Again', () => start(level)];
-    if (level.rally) {
-      const record = round.score > (store.rally || 0);
-      if (record) { store.rally = round.score; store.save(); }
-      panel(`${money(round.score)} in tips`, `${round.n} passes. ${record ? 'Your best yet.' : `Your best is ${money(store.rally || 0)}.`}`, [again, menu]);
-      return;
-    }
-    if (!won) { panel('Out of coins', `You made ${round.n} of ${level.need}.`, [again, menu]); return; }
     if (stars > (store.stars[level.id] || 0)) { store.stars[level.id] = stars; store.save(); }
     const next = LEVELS[LEVELS.indexOf(level) + 1];
     const how = level.times ? `${round.elapsed.toFixed(1)} seconds. Three coins for ${level.times[0]} or less.`
       : round.misses ? `${round.misses} ${round.misses === 1 ? 'miss' : 'misses'}. Three coins for none.` : 'Not a single miss.';
     panel(level.name, how, next ? [['Next', () => start(next)], again, menu] : [again, menu], stars);
-  }, won ? 700 : 900);
+  }, 700);
 }
 
 // ---- events from the simulation ---------------------------------------------
@@ -203,14 +183,15 @@ function onMatch(type, e) {
     play.catch(e.quality, e.streak);
     buzz(e.quality === 'perfect' ? [12, 30, 18] : 12);
     const word = { perfect: 'Perfect', good: 'Good', rim: 'Just' }[e.quality];
-    say(level.rally ? `${word} +${e.value}¢` : word, e.coin.x, e.coin.y, e.quality === 'perfect');
+    if (level.rally && match.run > (store.run || 0)) { store.run = match.run; store.save(); }
+    say(level.rally ? word : `${word} ${match.n}/${level.need}`, e.coin.x, e.coin.y, e.quality === 'perfect');
   } else if (type === 'foul' || type === 'lost') {
     play.foul();
     buzz(40);
-    say(e.text, box.w / 2, box.h / 2, true, '#c8322b');
+    const run = level.rally && e.run >= 5 && (e.run === store.run ? `Best run: ${e.run}` : `Run of ${e.run}`);
+    say(run || e.text, box.w / 2, box.h / 2, true, '#c8322b');
   } else if (type === 'note') say(e.text, box.w / 2, box.h / 2, true);
-  else if (type === 'finish') { if (e.won) play.win(); finished(e); }
-  renderHud();
+  else if (type === 'finish') { play.win(); finished(e); }
 }
 
 // ---- effects ----------------------------------------------------------------
@@ -340,11 +321,21 @@ canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: fals
 for (const type of ['gesturestart', 'contextmenu']) document.addEventListener(type, (e) => e.preventDefault());
 for (const type of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(type, unlock, { passive: true });
 
-$('pause').onclick = pause;
-$('rally').onclick = () => start(RALLY);
-$('levels').onclick = (e) => { const b = e.target.closest('button'); if (b) start(LEVELS[b.dataset.i]); };
+// Hides the browser's bars where that's possible (Android; iPhones only from the home screen).
+function goFull() {
+  if (matchMedia('(pointer: coarse)').matches && !document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {});
+  }
+}
+
+$('back').onclick = () => { play.slide(0); start(DEMO); };
+$('rally').onclick = () => { goFull(); start(RALLY); };
+$('levels').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (b) { goFull(); start(LEVELS[b.dataset.i]); }
+};
 $('sound').onclick = () => { store.muted = !store.muted; setMuted(store.muted); store.save(); renderMenu(); };
-document.addEventListener('visibilitychange', () => { if (document.hidden) { play.slide(0); pause(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && world) { play.slide(0); releaseAll(); } });
 addEventListener('resize', () => { if (world) { releaseAll(); layout(); } });
 
 document.fonts.load('20px Shrikhand').finally(() => {

@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../js/physics.js';
-import { curvature } from '../js/swipe.js';
 import { Match } from '../js/match.js';
 import { LEVELS, RALLY } from '../js/levels.js';
 import { Bot, speedFor, straight } from '../js/bot.js';
 
-const SCREENS = { landscape: [790, 290], portrait: [344, 292] };
+const SCREENS = { landscape: [794, 366], portrait: [372, 335] };
 
 function play(level, [W, H], opts, seconds = 90) {
   let match;
@@ -54,39 +53,23 @@ const AIMS = {
 };
 
 for (const [name, size] of Object.entries(SCREENS)) {
-  for (const level of LEVELS.filter((l) => l.id !== 'bend')) {
+  for (const level of LEVELS) {
     test(`${level.name} can be finished (${name})`, () => {
       const { match, log } = play(level, size, { aim: AIMS[level.id], catchCoins: !level.stop });
-      assert.ok(match.over && match.n >= level.need, `${match.n}/${level.need}: ${log.filter((l) => l !== 'scene').join(', ')}`);
+      assert.ok(match.over && match.misses <= 5, `${match.n}/${level.need}: ${log.filter((l) => l !== 'scene').join(', ')}`);
     });
   }
 
-  test(`Round the cup: straight flicks fail, some arc works (${name})`, () => {
-    const level = LEVELS.find((l) => l.id === 'bend');
-    let straightWins = 0, arcWins = 0;
-    for (let y = 0.1; y <= 0.5; y += 0.04) for (let tilt = -1.2; tilt <= 0.6; tilt += 0.1) for (const arc of [0, 1, 2, 3]) {
-      const { match } = play({ ...level, need: 1 }, size, {
-        aim: (w, c, s) => ({ y: w.H * y, dir: s === 'L' ? tilt : Math.PI - tilt, speed: speedFor(w, w.W * 0.7), arc: (s === 'L' ? 1 : -1) * arc / w.W }),
-      }, 5);
-      if (match.n) { if (arc) arcWins++; else straightWins++; }
-    }
-    console.log(name, { straightWins, arcWins });
-    assert.equal(straightWins, 0);
-    assert.ok(arcWins > 5);
-  });
-
   test(`Rally reaches every table (${name})`, () => {
     const { match, log } = play({ ...RALLY, holdTime: () => 9 }, size, {}, 200);
-    assert.ok(match.score > 0);
-    assert.ok(match.n >= 5, `${match.n}: ${log.join()}`);
+    assert.ok(log.filter((l) => l === 'pass').length >= 5, `${match.n}: ${log.join()}`);
   });
 }
 
 test('a coin nobody touches in a rally runs out of time', () => {
   const { match } = play(RALLY, SCREENS.landscape, { pause: 99 }, 5);
-  assert.equal(match.lives, 3, 'no clock before the first flick');
+  assert.equal(match.misses, 0, 'no clock on a fresh coin');
   const late = play(RALLY, SCREENS.landscape, { aim: (w, c, s, m) => (m.n ? null : straight(w, c, s)) }, 60);
-  assert.ok(late.match.over);
   assert.ok(late.log.includes('Too slow'));
 });
 
@@ -106,11 +89,6 @@ test('the coin cannot be carried across the table', () => {
   for (let i = 1; i <= 300; i++) { w.fingerMove(1, 110 + i, c.y, i / 60); w.step(1 / 60); }
   assert.ok(!c.held);
   assert.ok(c.x < w.W / 2);
-});
-
-test('curvature of a circular swipe', () => {
-  const pts = [0, 0.1, 0.2, 0.3, 0.4].map((a) => ({ x: 200 * Math.sin(a), y: 200 * (1 - Math.cos(a)), t: a / 5 }));
-  assert.ok(Math.abs(curvature(pts) - 1 / 200) < 2e-4);
 });
 
 // A person's swipes are uneven. Most of them should end up somewhere the other hand can catch.
@@ -150,7 +128,7 @@ function sloppyAim(random) {
         w.fingerMove(1, x + random() - 0.5, y + random() - 0.5, t);
       }
       w.fingerUp(1, t + 0.004);
-      if (process.env.DEBUG && Math.abs(shot - a) * 57.3 > 9) console.log('BAD', W, (gap * 1000) | 0, v, deg, roll, ((shot - a) * 57.3) | 0, c.curve.toFixed(4));
+      if (process.env.DEBUG && Math.abs(shot - a) * 57.3 > 9) console.log('BAD', W, (gap * 1000) | 0, v, deg, roll, ((shot - a) * 57.3) | 0);
       errors.push(shot === null ? 90 : Math.abs(shot - a) * 57.3);
     }
   errors.sort((p, q) => p - q);
@@ -162,4 +140,14 @@ test('the coin follows the swipe, not the lift-off', () => {
   const e = sloppyAim(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
   console.log(`aim error in degrees: typical ${e.typical.toFixed(1)}, worst 5% above ${e.bad.toFixed(1)}`);
   assert.ok(e.typical < 3 && e.bad < 9);
+});
+
+test('a curved swipe still slides straight', () => {
+  const w = new World(794, 366), c = w.addCoin('L'), x = c.x, y = c.y;
+  w.fingerDown(1, x, y, 0);
+  for (let i = 1; i <= 12; i++) { const a = i * 0.06; w.fingerMove(1, x + 120 * Math.sin(a), y + 120 * (1 - Math.cos(a)), i / 120); }
+  w.fingerUp(1, 0.1);
+  const dir = Math.atan2(c.vy, c.vx);
+  for (let i = 0; i < 20; i++) w.step(1 / 60);
+  assert.ok(Math.abs(Math.atan2(c.vy, c.vx) - dir) < 1e-6);
 });

@@ -18,8 +18,7 @@ function speedAt(s, i) {
 }
 
 // Returns null when the coin was just put down, otherwise
-// {dir, speed, curve, ahead}: dir is the fitted line's angle, curve is a signed 1/radius,
-// and ahead is the distance from the middle of the fit to the lift-off point.
+// {dir, speed}, where dir is the angle of the fitted line.
 export function readSwipe(samples, now) {
   const s = samples.filter((p, i) => !i || p.t > samples[i - 1].t);
   if (s.length < 2) return null;
@@ -62,23 +61,5 @@ export function readSwipe(samples, now) {
     dir = Math.cos(fit - dir) < 0 ? fit + Math.PI : fit;
   }
 
-  // A real arc bends all the way along; a hook at the end vanishes when the end is left out.
-  const body = stroke.filter((p) => z.t - p.t >= tail * 0.8);
-  const k1 = curvature(body), k2 = curvature(body.slice(0, -1), 0);
-  const curve = k1 * k2 <= 0 ? 0 : Math.abs(k1) < Math.abs(k2) ? k1 : k2;
-  return { dir, speed: sl / st, curve, ahead: Math.hypot(z.x - cx, z.y - cy) };
-}
-
-// Signed 1/radius of the circle through the start, middle and end of a stroke.
-// Bows of less than minBow pixels are just a shaky finger and count as straight.
-export function curvature(s, minBow = 1.2) {
-  if (s.length < 3) return 0;
-  const len = [0];
-  for (let i = 1; i < s.length; i++) len.push(len[i - 1] + dist(s[i], s[i - 1]));
-  const total = len[len.length - 1];
-  const a = s[0], b = s[len.findIndex((l) => l >= total / 2)], c = s[s.length - 1];
-  const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
-  const p = dist(a, b) * dist(b, c) * dist(a, c);
-  const k = p ? (2 * cross) / p : 0;
-  return (Math.abs(k) * total ** 2) / 8 < minBow ? 0 : k;
+  return { dir, speed: sl / st };
 }

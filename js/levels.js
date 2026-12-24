@@ -39,7 +39,7 @@ export const LEVELS = [
   {
     id: 'gate', name: 'Salt and pepper', goal: 'Shoot between the shakers', need: 5,
     scene: (w, n) => {
-      const g = gate(w, w.H * rand(0.36, 0.64), w.R * (5.2 - n * 0.3));
+      const g = gate(w, w.H * (n ? rand(0.36, 0.64) : 0.5), w.R * (5.2 - n * 0.3));
       return { gate: g, obstacles: g.obstacles };
     },
     check: throughGate,
@@ -81,12 +81,9 @@ export const LEVELS = [
     check: (c) => (c.clinks ? 'Hit the saucer' : null),
   },
   {
-    id: 'bend', name: 'Round the cup', goal: 'Swipe in an arc to bend it round', need: 3,
-    scene: (w, n, to) => ({
-      obstacles: [cup(w, w.W / 2, w.H / 2, w.H * 0.2)],
-      coaster: coaster(w, to, w.H / 2, 2.6),
-    }),
-    check: (c, w, s) => (c.rimHits ? 'Bend it, no bouncing' : Math.hypot(c.x - s.coaster.x, c.y - s.coaster.y) > s.coaster.r ? 'Off the coaster' : null),
+    id: 'centre', name: 'Dead centre', goal: 'Press right in the middle of the coin', need: 5,
+    scene: () => ({}),
+    check: (c) => (c.offset < 0.6 ? null : 'Not quite the middle'),
   },
   {
     id: 'change', name: 'Loose change', goal: 'Keep two coins going', need: 12, coins: 2,
@@ -105,7 +102,7 @@ export const LEVELS = [
 
 // Endless mode: every five passes the table changes, and the time to hold the coin shrinks.
 export const RALLY = {
-  id: 'rally', name: 'Rally', goal: 'Keep it going', need: Infinity, rally: true,
+  id: 'rally', name: 'Rally', need: Infinity, rally: true,
   holdTime: (n) => Math.max(1.3, 4 - n * 0.06),
   scene: (w, n, to, prev) => {
     const stage = Math.floor(n / 5);
