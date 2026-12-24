@@ -6,6 +6,8 @@ A two-finger dexterity game for phones. Flick a coin across a diner table with o
 - **Catch:** press the coin as it slides over the other place mat. Closer to the middle is better; only the rim and it squirts away.
 - **Hands stay on the mats:** the coin slips free at the mat's edge, so it can't be carried across.
 
+The table has a raised rim that stops all but wild shots, and the mats slow an arriving coin.
+
 There is an endless rally and 12 skill tests.
 
 ## Run it
@@ -18,7 +20,7 @@ Plain HTML, CSS and JavaScript with no build step. `npm start` serves the folder
 
 | File | What it does |
 | --- | --- |
-| `js/physics.js` | Coin, finger and obstacle simulation. Friction, top speed and catch size are at the top and in `resize()` |
+| `js/physics.js` | Coin, finger and obstacle simulation. Friction, flick speed, rim and catch size are at the top and in `resize()` and `flickSpeed()` |
 | `js/levels.js` | The skill tests and the rally's stages. Add a test by adding an entry |
 | `js/match.js` | Scoring, misses and lives |
 | `js/main.js` | Screens, touch input and drawing order |

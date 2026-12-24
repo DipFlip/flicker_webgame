@@ -1,6 +1,8 @@
 // Plays the game with made-up fingers. Used for the demo behind the menu and by the tests.
 // aim(world, coin, side) returns {y, dir, speed, arc?} for the next flick.
 
+import { MAT_GRIP } from './physics.js';
+
 export class Bot {
   constructor(world, { aim = straight, catchCoins = true, pause = 0.35, sloppy = 0 } = {}) {
     Object.assign(this, { world, aim, catchCoins, pause, sloppy });
@@ -76,10 +78,15 @@ export class Bot {
   }
 }
 
+// Launch speed that carries the coin `distance` from the edge of its mat, and the swipe that gives it.
 export function speedFor(w, distance) {
-  return Math.sqrt(2 * w.friction * distance);
+  const table = Math.min(distance, w.W * 0.48);
+  const want = Math.sqrt(2 * w.friction * (table + (distance - table) * MAT_GRIP));
+  let lo = 100, hi = 6000;
+  for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (w.flickSpeed(mid) < want) lo = mid; else hi = mid; }
+  return lo;
 }
 
 export function straight(w, c, side) {
-  return { y: w.H * (0.35 + Math.random() * 0.3), dir: side === 'L' ? 0 : Math.PI, speed: speedFor(w, w.W * 0.85) };
+  return { y: w.H * (0.35 + Math.random() * 0.3), dir: side === 'L' ? 0 : Math.PI, speed: speedFor(w, w.W * 0.66) };
 }

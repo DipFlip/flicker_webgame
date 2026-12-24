@@ -2,9 +2,12 @@
 // Units are CSS pixels and seconds, with (0,0) at the table's top-left corner.
 
 const SUBSTEP = 1 / 240;
-const LOOKBACK = 0.05;    // a press is judged against where the coin was up to 50 ms ago (touch lag)
+const LOOKBACK = 0.07;    // a press is judged against where the coin was up to 70 ms ago (touch lag)
 const FLICK_WINDOW = 0.07; // seconds of swipe that decide the launch speed
 const FINGER_R = 17;
+const GRAB_SLACK = 22;    // a press this far outside the coin still counts
+export const MAT_GRIP = 2.2; // the paper mat slows an arriving coin this much more than the bare table
+const RIM_BOUNCE = 0.35;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -24,8 +27,19 @@ export class World {
     this.matW = W * 0.28;
     this.R = clamp(Math.min(H * 0.095, W * 0.068), 20, 36);
     this.scale = Math.sqrt(W / 760);
-    this.friction = 620 * this.scale;
-    this.maxSpeed = 2100 * this.scale;
+    this.friction = 380 * this.scale;
+    // The softest real flick just reaches the far mat; the hardest is 1.7 times that.
+    this.minFlick = Math.sqrt(2 * this.friction * W * 0.55);
+    this.maxSpeed = this.minFlick * 1.7;
+    this.rimHop = this.maxSpeed * 0.6; // hit the table's raised rim harder than this and the coin jumps it
+  }
+
+  // Swipes vary several-fold in speed. Squeeze them into the range that works on this table,
+  // so harder is still faster but an ordinary swipe always gets across.
+  flickSpeed(v) {
+    const soft = 200 * this.scale;
+    if (v < soft) return this.minFlick * (v / soft);
+    return this.minFlick + (this.maxSpeed - this.minFlick) * (1 - Math.exp(-(v - soft) / (1300 * this.scale)));
   }
 
   // obstacles: circles {x,y,r,move?}, rails: bounce off top/bottom edges, patches: {x,y,r,mu}
@@ -45,7 +59,7 @@ export class World {
     const c = {
       x: side === 'L' ? this.matW * 0.5 : this.W - this.matW * 0.5, y,
       vx: 0, vy: 0, angle: 0, spin: 0, curve: 0,
-      state: 'idle', held: null, from: null, crossY: null, railHits: 0, clinks: 0,
+      state: 'idle', held: null, from: null, crossY: null, railHits: 0, rimHits: 0, clinks: 0, hop: false,
       fall: 0, born: this.time, since: this.time, hist: [],
     };
     this.coins.push(c);
@@ -65,7 +79,7 @@ export class World {
     const f = { id, side, x, y, tx: x, ty: y, vx: 0, vy: 0, coin: null, samples: [{ x, y, t }] };
     this.fingers.set(id, f);
 
-    let best = null, bestD = this.R + 14, at = null;
+    let best = null, bestD = this.R + GRAB_SLACK, at = null;
     for (const c of this.coins) {
       if (c.held || c.state === 'fall') continue;
       const spots = [c, ...c.hist.filter((h) => this.time - h.t <= LOOKBACK)];
@@ -79,7 +93,7 @@ export class World {
 
     const speed = Math.hypot(best.vx, best.vy);
     // Pressing only the rim of a fast coin squirts it out from under the finger.
-    if (bestD > this.R && speed > 260) {
+    if (bestD > this.R + 10 && speed > this.minFlick * 0.75) {
       const nx = (best.x - x) / (Math.hypot(best.x - x, best.y - y) || 1);
       const ny = (best.y - y) / (Math.hypot(best.x - x, best.y - y) || 1);
       best.vx = best.vx * 0.35 + nx * 260;
@@ -146,13 +160,13 @@ export class World {
     const turn = clamp(k * v * dt * 0.5, -0.7, 0.7);
     [vx, vy] = [vx * Math.cos(turn) - vy * Math.sin(turn), vx * Math.sin(turn) + vy * Math.cos(turn)];
 
-    const cap = Math.min(1, this.maxSpeed / v);
-    this.launch(c, vx * cap, vy * cap, f.side);
+    const k2 = this.flickSpeed(v) / v;
+    this.launch(c, vx * k2, vy * k2, f.side);
     c.spin = c.curve ? Math.sign(c.curve) * 22 : (vy / v) * 5;
   }
 
   launch(c, vx, vy, side) {
-    Object.assign(c, { vx, vy, from: side, state: 'slide', since: this.time, crossY: null, railHits: 0, clinks: 0 });
+    Object.assign(c, { vx, vy, from: side, state: 'slide', since: this.time, crossY: null, railHits: 0, rimHits: 0, clinks: 0, hop: false });
     this.emit('flick', { coin: c, speed: Math.hypot(vx, vy), side });
   }
 
@@ -192,8 +206,8 @@ export class World {
 
   stepHeld(c, h) {
     const f = c.held, k = 1 - Math.exp(-h * 60);
-    c.x += (clamp(f.x + f.gx, 4, this.W - 4) - c.x) * k;
-    c.y += (clamp(f.y + f.gy, 4, this.H - 4) - c.y) * k;
+    c.x += (clamp(f.x + f.gx, this.R, this.W - this.R) - c.x) * k;
+    c.y += (clamp(f.y + f.gy, this.R, this.H - this.R) - c.y) * k;
     // Hands stay on their own mat: past its edge the coin slips out from under the finger.
     if (this.sideOf(c.x, this.R * 0.3) !== f.side) this.release(f, f.samples[f.samples.length - 1].t);
   }
@@ -210,7 +224,8 @@ export class World {
 
     const v = Math.hypot(c.vx, c.vy);
     if (v > 0) {
-      let mu = 1;
+      const side = this.sideOf(c.x);
+      let mu = side && c.from && side !== c.from ? MAT_GRIP : 1;
       for (const p of this.patches) if (Math.hypot(c.x - p.x, c.y - p.y) < p.r) mu = p.mu;
       const v2 = Math.max(0, v - this.friction * mu * h);
       const a = c.curve * v * h, cos = Math.cos(a), sin = Math.sin(a), k = v2 / v;
@@ -225,6 +240,7 @@ export class World {
 
       for (const o of this.obstacles) this.collideObstacle(c, o);
       if (this.rails) this.collideRails(c);
+      this.collideRim(c);
       if (c.state === 'slide' && v2 === 0) {
         c.state = 'idle';
         c.spin = 0;
@@ -236,6 +252,23 @@ export class World {
       c.state = 'fall';
       c.fall = 0;
       this.emit('drop', { coin: c });
+    }
+  }
+
+  // The table edge is a soft raised rim: it stops everything but a wild shot.
+  collideRim(c) {
+    if (c.hop) return;
+    const r = this.R;
+    for (const [p, v, size] of [['x', 'vx', this.W], ['y', 'vy', this.H]]) {
+      const low = c[p] < r && c[v] < 0, high = c[p] > size - r && c[v] > 0;
+      if (!low && !high) continue;
+      const hit = Math.abs(c[v]);
+      if (hit > this.rimHop) { c.hop = true; return; }
+      c[p] = low ? r : size - r;
+      c[v] *= -RIM_BOUNCE;
+      c.curve = 0;
+      c.rimHits++;
+      this.emit('clink', { coin: c, hit, kind: 'rim', x: p === 'x' ? (low ? 0 : size) : c.x, y: p === 'y' ? (low ? 0 : size) : c.y });
     }
   }
 

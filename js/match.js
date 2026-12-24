@@ -64,7 +64,7 @@ export class Match {
     if (!wasMoving) { this.emit('note', { coin, text: 'Catch it while it moves' }); this.solo(side); return; }
     const reason = this.level.check?.({ ...coin, x, y }, this.world, this.scene);
     if (reason) { this.foul(coin, reason); this.solo(side); return; }
-    this.success(coin, side, offset < 0.5 ? 'perfect' : offset < 1 ? 'good' : 'rim');
+    this.success(coin, side, offset < 0.6 ? 'perfect' : offset < 1.15 ? 'good' : 'rim');
   }
 
   solo(side) {

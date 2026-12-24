@@ -84,6 +84,7 @@ export const play = {
     if (!ready()) return;
     const g = Math.min(0.3, 0.05 + hit / 3000);
     if (kind === 'coin') ping(2700, g, 0.35);
+    else if (kind === 'rim') { tone(240, g * 1.2, 0.06, 0, 140); ping(1300, g * 0.3, 0.1); }
     else if (kind === 'rail') ping(1500, g, 0.25);
     else { ping(1850, g, 0.16); burst(3000, g, 0.02); }
   },
