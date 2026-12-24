@@ -1,5 +1,5 @@
 // The rules of one round: counts passes and judges catches. No DOM.
-// One miss ends it.
+// One miss ends it. A coin that stops before it's caught only breaks the combo.
 
 const other = (s) => (s === 'L' ? 'R' : 'L');
 
@@ -8,6 +8,8 @@ export class Match {
     Object.assign(this, { world, level, emit });
     this.n = 0;
     this.perfects = 0;
+    this.combo = 0; // catches in a row without the coin stopping first
+    this.score = 0;
     this.mats = {};
     this.streak = 0;
     this.over = false;
@@ -63,7 +65,7 @@ export class Match {
     if (from) coin.waitFrom ??= this.world.time;
     if (!from || from === side) { this.solo(side); return; }
     if (this.level.stop) { this.fail('Let it stop by itself'); return; }
-    if (!wasMoving) { this.emit('note', { coin, text: 'Catch it while it moves' }); this.solo(side); return; }
+    if (!wasMoving) { this.solo(side); return; }
     const reason = this.level.check?.({ ...coin, x, y, offset }, this.world, this.scene);
     if (reason) { this.fail(reason); return; }
     this.success(coin, side, offset < 0.6 ? 'perfect' : offset < 1.15 ? 'good' : 'rim');
@@ -76,7 +78,13 @@ export class Match {
   onStop({ coin, side, from }) {
     if (!side) { this.fail('Out of reach'); return; }
     if (from) coin.waitFrom ??= this.world.time;
-    if (!this.level.stop || !from || side === from) return;
+    if (!from || side === from) return;
+    if (!this.level.stop) {
+      const broken = this.level.rally && this.combo > 1;
+      this.combo = 0;
+      this.emit('stopped', { text: broken ? 'Combo broken' : 'Catch it while it moves' });
+      return;
+    }
     coin.from = null;
     const t = this.scene.coaster, d = Math.hypot(coin.x - t.x, coin.y - t.y);
     if (d > t.r) { this.fail('Off the coaster'); return; }
@@ -87,6 +95,9 @@ export class Match {
     this.n++;
     this.streak = quality === 'perfect' ? this.streak + 1 : 0;
     if (quality === 'perfect') this.perfects++;
+    // Every catch is worth the combo so far, and a perfect one twice that.
+    this.combo++;
+    this.score += this.combo * (quality === 'perfect' ? 2 : 1);
     this.emit('pass', { coin, quality, streak: this.streak });
     if (this.n >= this.level.need) { this.finish(); return; }
     if (this.level.coins !== 2) this.ready(side, true);

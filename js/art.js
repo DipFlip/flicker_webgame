@@ -249,6 +249,18 @@ export function drawFinger(g, f, ghost) {
   g.stroke();
 }
 
+// Small, at the bottom of the table between the mats. `kick` is 1 just after a catch, then 0.
+export function drawCombo(g, W, H, combo, kick) {
+  g.font = `${24 + kick * 10}px Shrikhand, serif`;
+  g.textAlign = 'center';
+  g.lineJoin = 'round';
+  g.lineWidth = 6;
+  g.strokeStyle = '#fffaf0';
+  g.strokeText(`x${combo}`, W / 2, H - 14);
+  g.fillStyle = '#c8322b';
+  g.fillText(`x${combo}`, W / 2, H - 14);
+}
+
 // A bar at the top of the table, clear of both hands.
 export function drawClock(g, W, left) {
   const w = W * 0.16, y = 18;

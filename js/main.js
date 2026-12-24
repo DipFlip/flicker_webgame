@@ -23,6 +23,7 @@ let view = { w: 0, h: 0, dpr: 1 }, box = { x: 0, y: 0, w: 1, h: 1 };
 let room, coinArt, sceneAt = 0;
 let effects = [];
 let shown = {}; // mats as drawn, easing towards their real size
+let comboAt = 0;
 let lastRun = ''; // how the previous rally went, shown until the next flick
 
 const pips = (n, of) => Array.from({ length: of }, (_, i) => `<i class="pip${i < n ? ' on' : ''}"></i>`).join('');
@@ -106,7 +107,7 @@ function deal() {
 }
 
 function renderMenu() {
-  $('rally-best').textContent = store.run ? `Best run ${store.run}` : 'Endless';
+  $('rally-best').textContent = store.score ? `Best ${store.score}` : 'Endless';
   $('levels').innerHTML = LEVELS.map((l, i) =>
     `<li><button data-i="${i}"><span>${l.name}</span>${rating(store.stars[l.id] || 0)}</button></li>`).join('');
   $('sound').textContent = store.muted ? 'Sound is off' : 'Sound is on';
@@ -115,7 +116,7 @@ function renderMenu() {
 function hint() {
   let text = '';
   if (screen === 'play' && !match.over && !match.n) {
-    const c = world.coins[0], learning = level.id === 'first' || (level.rally && !store.run);
+    const c = world.coins[0], learning = level.id === 'first' || (level.rally && !store.score);
     if (lastRun && match.startedAt === null) text = lastRun;
     else if (!learning) text = match.startedAt === null ? level.goal ?? '' : '';
     else if (c?.state === 'slide' && c.from) text = 'Press it with your other finger';
@@ -161,12 +162,13 @@ function finished({ stars }) {
 
 // One miss and the table is laid again, ready to go.
 function failed() {
-  const round = match, best = store.run || 0;
+  const round = match, best = store.score || 0;
   setTimeout(() => {
     if (match !== round || screen === 'panel') return;
     if (level === DEMO) { deal(); return; }
-    if (level.rally && round.n > best) { store.run = round.n; store.save(); }
-    start(level, !level.rally || !round.n ? '' : round.n > best ? `Run of ${round.n}. Your best yet` : `Run of ${round.n}. Best is ${best}`);
+    const { score } = round, points = `${score} ${score === 1 ? 'point' : 'points'}`;
+    if (level.rally && score > best) { store.score = score; store.save(); }
+    start(level, !level.rally || !score ? '' : score > best ? `${points}. Your best yet` : `${points}. Best is ${best}`);
   }, 900);
 }
 
@@ -204,6 +206,7 @@ function onMatch(type, e) {
   if (!inPlay()) return;
   if (type === 'pass') {
     play.catch(e.quality, e.streak);
+    comboAt = now();
     buzz(e.quality === 'perfect' ? [12, 30, 18] : 12);
     const word = { perfect: 'Perfect', good: 'Good', rim: 'Just' }[e.quality];
     say(level.rally ? word : `${word} ${match.n}/${level.need}`);
@@ -211,7 +214,7 @@ function onMatch(type, e) {
     play.foul();
     buzz(40);
     say(e.text, '#c8322b');
-  } else if (type === 'note') say(e.text);
+  } else if (type === 'stopped') { play.foul(); say(e.text); }
   else if (type === 'finish') { play.win(); finished(e); }
 }
 
@@ -304,6 +307,7 @@ function draw() {
   for (const o of world.obstacles) art.drawObstacle(g, o, o.move ? 1 : bounce);
   if (s.napkin) art.drawNapkin(g, world.matW + 2, world.W - world.matW * 2 - 4, world.H, pop);
   for (const f of world.fingers.values()) art.drawFinger(g, f, !!bot);
+  if (level.rally && match.combo > 1) art.drawCombo(g, world.W, world.H, match.combo, Math.max(0, 1 - (now() - comboAt) / 0.25));
   if (clock !== null) art.drawClock(g, world.W, clock);
   drawEffects(now());
 }

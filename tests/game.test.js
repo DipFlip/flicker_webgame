@@ -179,3 +179,23 @@ test('one miss ends the attempt', () => {
   const { log } = play(LEVELS[0], SCREENS.landscape, { aim: (w, c, s) => ({ y: w.H / 2, dir: s === 'L' ? 1.4 : 1.74, speed: 6000 }) });
   assert.deepEqual(log.filter((l) => l !== 'scene'), ['Dropped']);
 });
+
+test('a coin that stops before it is caught breaks the combo but not the run', () => {
+  const calm = { ...RALLY, holdTime: () => 9, scene: () => ({}) };
+  let match;
+  const log = [], world = new World(...SCREENS.landscape, (t, e) => match?.handle(t, e));
+  match = new Match(world, calm, (type) => log.push(type));
+  const bot = new Bot(world);
+  while (match.combo < 3 && world.time < 60) { bot.update(); world.step(1 / 60); match.update(); }
+  assert.equal(match.combo, 3);
+  assert.ok(match.score >= 1 + 2 + 3);
+  const { score } = match;
+  bot.catchCoins = false;
+  while (match.combo && world.time < 90) { bot.update(); world.step(1 / 60); match.update(); }
+  assert.equal(match.combo, 0);
+  assert.equal(match.score, score);
+  assert.ok(!match.over && log.includes('stopped'));
+  bot.catchCoins = true;
+  while (!match.combo && world.time < 120) { bot.update(); world.step(1 / 60); match.update(); }
+  assert.equal(match.combo, 1);
+});
