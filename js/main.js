@@ -1,0 +1,353 @@
+import { World } from './physics.js';
+import { Match } from './match.js';
+import { LEVELS, RALLY } from './levels.js';
+import { Bot } from './bot.js';
+import * as art from './art.js';
+import { play, buzz, unlock, setMuted } from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('table'), g = canvas.getContext('2d', { alpha: false });
+const DEMO = { id: 'demo', need: Infinity, scene: () => ({}) };
+
+const store = (() => {
+  let d = {};
+  try { d = JSON.parse(localStorage.getItem('flicker')) || {}; } catch { /* private mode */ }
+  d.stars ||= {};
+  d.save = () => { try { localStorage.setItem('flicker', JSON.stringify({ ...d, save: undefined })); } catch { /* same */ } };
+  return d;
+})();
+setMuted(!!store.muted);
+
+let screen = 'menu', level = DEMO, world, match, bot;
+let view = { w: 0, h: 0, dpr: 1 }, box = { x: 0, y: 0, w: 1, h: 1 };
+let room, coinArt, sceneAt = 0;
+let effects = [];
+
+const money = (c) => (c < 100 ? `${c}¢` : `$${(c / 100).toFixed(2)}`);
+const pips = (n, of) => Array.from({ length: of }, (_, i) => `<i class="pip${i < n ? ' on' : ''}"></i>`).join('');
+const rating = (n) => `<span class="rating" role="img" aria-label="${n} of 3">${pips(n, 3)}</span>`;
+
+// ---- layout ----------------------------------------------------------------
+
+function layout() {
+  const w = innerWidth, h = innerHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  const pad = getComputedStyle($('safe'));
+  const s = Object.fromEntries(['Top', 'Right', 'Bottom', 'Left'].map((k) => [k, parseFloat(pad[`padding${k}`]) || 0]));
+  view = { w, h, dpr };
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const side = Math.max(16, s.Left, s.Right), wide = w > h;
+
+  if (screen === 'menu') {
+    const list = document.querySelector('#menu .check').style, title = $('menu').querySelector('h1').style;
+    if (wide) {
+      const lw = Math.min(380, w * 0.42), th = Math.min(h * 0.24, 100);
+      Object.assign(list, { left: `${w - side - lw}px`, top: '12px', width: `${lw}px`, height: `${h - 12 - Math.max(12, s.Bottom)}px` });
+      Object.assign(title, { left: `${side + 4}px`, top: `${s.Top + 14}px` });
+      box = { x: side + 7, y: s.Top + th + 18, w: w - lw - side * 2 - 34, h: h - s.Top - th - 40 - s.Bottom };
+      box.h = Math.min(box.h, box.w * 0.7);
+    } else {
+      const th = 92, bh = Math.min(h * 0.3, w * 0.66), top = s.Top + th + bh + 34;
+      Object.assign(list, { left: '16px', top: `${top}px`, width: `${w - 32}px`, height: `${h - top - Math.max(14, s.Bottom)}px` });
+      Object.assign(title, { left: '20px', top: `${s.Top + 22}px` });
+      box = { x: 23, y: s.Top + th, w: w - 46, h: bh };
+    }
+  } else {
+    const top = s.Top + 54, room = h - top - Math.max(14, s.Bottom);
+    const tw = Math.min(w - side * 2 - 14, 1100), th = Math.min(room, wide ? tw * 0.62 : tw * 0.85);
+    box = { x: (w - tw) / 2, y: top + (room - th) * (wide ? 0.5 : 0.6), w: tw, h: th };
+  }
+  const hint = $('hint').style;
+  hint.left = `${box.x + box.w / 2}px`;
+  hint.top = `${box.y + box.h - 14}px`;
+
+  if (world) {
+    const kx = box.w / world.W, ky = box.h / world.H;
+    world.resize(box.w, box.h);
+    for (const c of world.coins) { c.x *= kx; c.y *= ky; c.hist.length = 0; }
+    match.scene = null;
+    match.build();
+  }
+  redraw();
+}
+
+function redraw() {
+  if (!world) return;
+  room = art.drawRoom(view.w, view.h, view.dpr, box, world.matW, world.rails);
+  if (coinArt?.R !== world.R || coinArt.dpr !== view.dpr) coinArt = { ...art.makeCoin(world.R, view.dpr), dpr: view.dpr };
+}
+
+// ---- rounds ----------------------------------------------------------------
+
+function start(next) {
+  level = next;
+  screen = next === DEMO ? 'menu' : 'play';
+  document.body.dataset.screen = screen;
+  effects = [];
+  world = match = null;
+  layout();
+  world = new World(box.w, box.h, onWorld);
+  match = new Match(world, level, onMatch);
+  if (level === DEMO) match.lives = Infinity;
+  bot = level === DEMO ? new Bot(world, { sloppy: 16, pause: 0.5 }) : null;
+  redraw();
+  if (screen === 'menu') renderMenu(); else renderHud();
+}
+
+function renderMenu() {
+  $('rally-best').textContent = store.rally ? `Best ${money(store.rally)}` : 'Endless';
+  $('levels').innerHTML = LEVELS.map((l, i) =>
+    `<li><button data-i="${i}"><span>${l.name}</span>${rating(store.stars[l.id] || 0)}</button></li>`).join('');
+  $('sound').textContent = store.muted ? 'Sound is off' : 'Sound is on';
+}
+
+function renderHud() {
+  $('goal-text').textContent = level.goal;
+  $('count').textContent = level.rally ? money(match.score) : `${match.n}/${level.need}`;
+  $('lives').innerHTML = pips(match.lives, level.rally ? 3 : 5);
+  $('lives').setAttribute('aria-label', `${match.lives} coins left`);
+}
+
+function hint() {
+  let text = '';
+  if (screen === 'play' && match && !match.over && !match.n && (level.id === 'first' || (level.rally && !store.rally))) {
+    const c = world.coins[0];
+    if (c?.state === 'slide' && c.from) text = 'Press it with your other finger';
+    else if (c?.state === 'held') text = 'Swipe across and let go';
+    else if (c?.state === 'idle') text = 'Put a finger on the coin';
+  }
+  if ($('hint').dataset.text !== text) {
+    $('hint').dataset.text = text;
+    if (text) $('hint').textContent = text;
+    $('hint').classList.toggle('on', !!text);
+  }
+}
+
+function panel(title, text, buttons, stars) {
+  screen = 'panel';
+  document.body.dataset.screen = screen;
+  releaseAll();
+  play.slide(0);
+  $('panel-title').textContent = title;
+  $('panel-text').textContent = text;
+  $('panel-rating').innerHTML = stars === undefined ? '' : rating(stars);
+  $('panel-buttons').replaceChildren(...buttons.map(([label, fn], i) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.className = i ? '' : 'main';
+    b.onclick = fn;
+    return b;
+  }));
+}
+
+function pause() {
+  if (screen !== 'play' || match.over) return;
+  panel('Paused', level.name === 'Rally' ? `${money(match.score)} so far` : level.goal, [
+    ['Resume', () => { screen = 'play'; document.body.dataset.screen = screen; }],
+    ['Restart', () => start(level)],
+    ['Menu', () => start(DEMO)],
+  ]);
+}
+
+function finished({ won, stars }) {
+  const round = match;
+  setTimeout(() => {
+    if (match !== round || screen !== 'play') return;
+    const menu = ['Menu', () => start(DEMO)], again = ['Again', () => start(level)];
+    if (level.rally) {
+      const record = round.score > (store.rally || 0);
+      if (record) { store.rally = round.score; store.save(); }
+      panel(`${money(round.score)} in tips`, `${round.n} passes. ${record ? 'Your best yet.' : `Your best is ${money(store.rally || 0)}.`}`, [again, menu]);
+      return;
+    }
+    if (!won) { panel('Out of coins', `You made ${round.n} of ${level.need}.`, [again, menu]); return; }
+    if (stars > (store.stars[level.id] || 0)) { store.stars[level.id] = stars; store.save(); }
+    const next = LEVELS[LEVELS.indexOf(level) + 1];
+    const how = level.times ? `${round.elapsed.toFixed(1)} seconds. Three coins for ${level.times[0]} or less.`
+      : round.misses ? `${round.misses} ${round.misses === 1 ? 'miss' : 'misses'}. Three coins for none.` : 'Not a single miss.';
+    panel(level.name, how, next ? [['Next', () => start(next)], again, menu] : [again, menu], stars);
+  }, won ? 700 : 900);
+}
+
+// ---- events from the simulation ---------------------------------------------
+
+const inPlay = () => screen === 'play';
+
+function onWorld(type, e) {
+  match?.handle(type, e);
+  if (!inPlay()) return;
+  if (type === 'flick') { play.flick(e.speed); buzz(8); }
+  else if (type === 'grab') play.press();
+  else if (type === 'clink') { play.clink(e.kind, e.hit); if (e.hit > 100) spark(e.x, e.y, '#fff', 5); }
+  else if (type === 'drop') play.floor();
+  else if (type === 'block') play.clink('mug', e.hit * 0.3);
+  else if (type === 'squirt') { play.press(); say('Only the rim', e.x, e.y); }
+  else if (type === 'nohands') say('Hands on the mats', e.x, e.y);
+}
+
+function onMatch(type, e) {
+  if (type === 'scene') {
+    if (world) {
+      const same = room && room.rails === world.rails;
+      sceneAt = world.time;
+      if (!same) { redraw(); if (room) room.rails = world.rails; }
+    }
+    return;
+  }
+  if (type === 'pass') {
+    ring(e.coin, e.quality === 'perfect' ? '#d99a1c' : '#2f8f86');
+    if (e.quality === 'perfect') spark(e.coin.x, e.coin.y, '#eab23a', 12);
+  }
+  if (!inPlay()) return;
+  if (type === 'pass') {
+    play.catch(e.quality, e.streak);
+    buzz(e.quality === 'perfect' ? [12, 30, 18] : 12);
+    const word = { perfect: 'Perfect', good: 'Good', rim: 'Just' }[e.quality];
+    say(level.rally ? `${word} +${e.value}¢` : word, e.coin.x, e.coin.y, e.quality === 'perfect');
+  } else if (type === 'foul' || type === 'lost') {
+    play.foul();
+    buzz(40);
+    say(e.text, box.w / 2, box.h / 2, true, '#c8322b');
+  } else if (type === 'note') say(e.text, box.w / 2, box.h / 2, true);
+  else if (type === 'finish') { if (e.won) play.win(); finished(e); }
+  renderHud();
+}
+
+// ---- effects ----------------------------------------------------------------
+
+const now = () => performance.now() / 1000;
+const say = (text, x, y, big, color = '#17393b') => {
+  effects = effects.filter((f) => f.kind !== 'say');
+  effects.push({ kind: 'say', text, x, y, big, color, t: now(), life: big ? 1 : 0.8 });
+};
+const ring = (c, color) => effects.push({ kind: 'ring', x: c.x, y: c.y, color, t: now(), life: 0.4 });
+function spark(x, y, color, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 7, v = 60 + Math.random() * 160;
+    effects.push({ kind: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, color, t: now(), life: 0.35 });
+  }
+}
+
+function drawEffects(t) {
+  effects = effects.filter((f) => t - f.t < f.life);
+  for (const f of effects) {
+    const k = (t - f.t) / f.life, out = 1 - (1 - k) ** 3;
+    g.globalAlpha = Math.min(1, (1 - k) * 2.5);
+    if (f.kind === 'ring') {
+      g.strokeStyle = f.color;
+      g.lineWidth = 7 * (1 - k);
+      g.beginPath(); g.arc(f.x, f.y, world.R * (1 + out * 1.4), 0, 7); g.stroke();
+    } else if (f.kind === 'spark') {
+      g.fillStyle = f.color;
+      g.beginPath(); g.arc(f.x + f.vx * out * 0.35, f.y + f.vy * out * 0.35, 3.2 * (1 - k), 0, 7); g.fill();
+    } else {
+      const size = f.big ? 32 : 25, pop = k < 0.12 ? 0.7 + k * 2.5 : 1;
+      g.font = `${size * pop}px Shrikhand, serif`;
+      g.textAlign = 'center';
+      const half = g.measureText(f.text).width / 2 + 8;
+      const x = Math.max(half, Math.min(box.w - half, f.x));
+      let y = f.y - (f.y > box.h * 0.4 ? world.R + 24 : -world.R - 44);
+      if (f.x === box.w / 2) y = f.y + 10;
+      g.lineWidth = 7;
+      g.lineJoin = 'round';
+      g.strokeStyle = '#fffaf0';
+      g.strokeText(f.text, x, y - out * 10);
+      g.fillStyle = f.color;
+      g.fillText(f.text, x, y - out * 10);
+    }
+  }
+  g.globalAlpha = 1;
+}
+
+// ---- drawing ----------------------------------------------------------------
+
+function trail(c) {
+  if (c.state !== 'slide' || c.hist.length < 2) return;
+  const h = c.hist, n = h.length;
+  g.lineCap = 'round';
+  g.strokeStyle = '#fff6d8';
+  for (let i = 1; i < n; i++) {
+    g.globalAlpha = (i / n) * 0.45;
+    g.lineWidth = world.R * 1.5 * (i / n);
+    g.beginPath(); g.moveTo(h[i - 1].x, h[i - 1].y); g.lineTo(h[i].x, h[i].y); g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+
+function draw() {
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.drawImage(room, 0, 0);
+  g.setTransform(view.dpr, 0, 0, view.dpr, box.x * view.dpr, box.y * view.dpr);
+  const s = match.scene, age = world.time - sceneAt;
+  const pop = Math.min(1, age / 0.18), bounce = pop < 1 ? pop * (1.6 - 0.6 * pop) : 1;
+  const falling = world.coins.filter((c) => c.state === 'fall');
+
+  for (const p of world.patches) art.drawPatch(g, p);
+  if (s.coaster) art.drawCoaster(g, s.coaster, bounce);
+  for (const c of world.coins) trail(c);
+  for (const c of world.coins) {
+    if (c.state === 'fall') continue;
+    const k = Math.min(1, (world.time - c.born) / 0.22);
+    art.drawCoin(g, coinArt, c, (1 - k) * 24, 1 + (1 - k) * 0.5, k);
+    const left = match.clock(c);
+    if (left !== null) art.drawClock(g, c, world.R, left);
+  }
+  for (const c of falling) {
+    const k = Math.min(1, c.fall / 0.5);
+    art.drawCoin(g, coinArt, c, 0, 1 - k * 0.55, c.fall < 0.5 ? 1 : Math.max(0, 1 - (c.fall - 0.5) * 4));
+  }
+  for (const o of world.obstacles) art.drawObstacle(g, o, o.move ? 1 : bounce);
+  if (s.napkin) art.drawNapkin(g, world.matW + 2, world.W - world.matW * 2 - 4, world.H, pop);
+  for (const f of world.fingers.values()) art.drawFinger(g, f, !!bot);
+  drawEffects(now());
+}
+
+let last = 0;
+function frame(ms) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (ms - last) / 1000);
+  last = ms;
+  if (!world || dt <= 0) return;
+  if (screen !== 'panel') {
+    bot?.update();
+    world.step(dt);
+    match.update();
+    if (inPlay()) play.slide(Math.max(0, ...world.coins.map((c) => (c.state === 'slide' ? Math.hypot(c.vx, c.vy) : 0))));
+  }
+  hint();
+  draw();
+}
+
+// ---- input -------------------------------------------------------------------
+
+const at = (e) => [e.clientX - box.x, e.clientY - box.y, e.timeStamp / 1000];
+
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (inPlay() && !match.over) world.fingerDown(e.pointerId, ...at(e));
+});
+addEventListener('pointermove', (e) => {
+  if (!inPlay()) return;
+  const all = e.getCoalescedEvents?.() ?? [];
+  for (const p of all.length ? all : [e]) world.fingerMove(e.pointerId, ...at(p));
+});
+addEventListener('pointerup', (e) => { if (inPlay()) world.fingerUp(e.pointerId, e.timeStamp / 1000); });
+addEventListener('pointercancel', (e) => world?.fingerUp(e.pointerId, 0, true));
+function releaseAll() { for (const id of [...world.fingers.keys()]) world.fingerUp(id, 0, true); }
+
+// Keep Safari from scrolling, zooming or going back mid-flick.
+canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+for (const type of ['gesturestart', 'contextmenu']) document.addEventListener(type, (e) => e.preventDefault());
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(type, unlock, { passive: true });
+
+$('pause').onclick = pause;
+$('rally').onclick = () => start(RALLY);
+$('levels').onclick = (e) => { const b = e.target.closest('button'); if (b) start(LEVELS[b.dataset.i]); };
+$('sound').onclick = () => { store.muted = !store.muted; setMuted(store.muted); store.save(); renderMenu(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) { play.slide(0); pause(); } });
+addEventListener('resize', () => { if (world) { releaseAll(); layout(); } });
+
+document.fonts.load('20px Shrikhand').finally(() => {
+  start(DEMO);
+  requestAnimationFrame(frame);
+});

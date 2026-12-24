@@ -1,0 +1,26 @@
+# Flicker
+
+A two-finger dexterity game for phones. Flick a coin across a diner table with one index finger, catch it with the other. Best with the phone sideways.
+
+- **Flick:** press the coin, swipe, let go. Swipe in an arc and the coin bends.
+- **Catch:** press the coin as it slides over the other place mat. Closer to the middle is better; only the rim and it squirts away.
+- **Hands stay on the mats:** the coin slips free at the mat's edge, so it can't be carried across.
+
+There is an endless rally and 12 skill tests.
+
+## Run it
+
+Plain HTML, CSS and JavaScript with no build step. `npm start` serves the folder, or point any static host at it.
+
+`npm test` has a bot play every skill test, in both phone orientations, to check that each can be finished.
+
+## Where things are
+
+| File | What it does |
+| --- | --- |
+| `js/physics.js` | Coin, finger and obstacle simulation. Friction, top speed and catch size are at the top and in `resize()` |
+| `js/levels.js` | The skill tests and the rally's stages. Add a test by adding an entry |
+| `js/match.js` | Scoring, misses and lives |
+| `js/main.js` | Screens, touch input and drawing order |
+| `js/art.js`, `js/audio.js` | Everything drawn and heard, all generated in code |
+| `js/bot.js` | Plays the demo on the menu and the tests |

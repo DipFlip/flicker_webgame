@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flicker</title>
+<meta name="claude:search" content="Flicker is a two-finger dexterity game for phones. Flick a coin across a diner table with one index finger and catch it with the other. It has an endless rally and 12 skill tests with coasters, shakers, spills and saucers, seen from above on a mint laminate table.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="Flick a coin across a diner table and catch it with your other finger.">
+<meta name="theme-color" content="#2a1518">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preload" href="fonts/shrikhand.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="menu">
+<canvas id="table" aria-label="The table"></canvas>
+<div id="safe"></div>
+
+<header id="hud">
+  <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  <div id="goal"><b id="goal-text"></b><span id="count"></span></div>
+  <div id="lives"></div>
+</header>
+<p id="hint" role="status"></p>
+
+<main id="menu">
+  <h1>Flicker</h1>
+  <section class="check">
+    <button id="rally"><span>Rally</span><small id="rally-best"></small></button>
+    <ol id="levels"></ol>
+    <button id="sound"></button>
+  </section>
+</main>
+
+<div id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title">
+  <section class="check">
+    <h2 id="panel-title"></h2>
+    <div id="panel-rating"></div>
+    <p id="panel-text"></p>
+    <div id="panel-buttons"></div>
+  </section>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
