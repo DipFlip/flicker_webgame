@@ -13,32 +13,10 @@ function bitmap(w, h, dpr, draw) {
   return c;
 }
 
-function seeded(seed) {
-  return () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 2 ** 32;
-  };
-}
-
 const circle = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, TAU); };
 
-function boomerang(g, x, y, s, a) {
-  g.save();
-  g.translate(x, y);
-  g.rotate(a);
-  g.beginPath();
-  g.moveTo(-s, s * 0.35);
-  g.quadraticCurveTo(-s * 0.1, -s * 1.05, s, s * 0.35);
-  g.quadraticCurveTo(s * 1.12, s * 0.62, s * 0.8, s * 0.5);
-  g.quadraticCurveTo(0, -s * 0.1, -s * 0.8, s * 0.5);
-  g.quadraticCurveTo(-s * 1.12, s * 0.62, -s, s * 0.35);
-  g.closePath();
-  g.stroke();
-  g.restore();
-}
-
 // Floor and table. `box` is the table rectangle on screen.
-export function drawRoom(vw, vh, dpr, box, rails) {
+export function drawRoom(vw, vh, dpr, box, rails, table) {
   return bitmap(vw, vh, dpr, (g) => {
     const tile = 46;
     for (let y = 0; y * tile < vh; y++) for (let x = 0; x * tile < vw; x++) {
@@ -58,14 +36,7 @@ export function drawRoom(vw, vh, dpr, box, rails) {
 
     g.save();
     g.beginPath(); g.roundRect(x, y, w, h, 12); g.clip();
-    g.fillStyle = '#a5dccb';
-    g.fillRect(x, y, w, h);
-    const rnd = seeded(11), step = 44;
-    g.lineWidth = 1.6;
-    for (let j = 0; j * step < h + step; j++) for (let i = 0; i * step < w + step; i++) {
-      g.strokeStyle = ['#5fb5a4', '#e58b78', '#e0b04c', '#eefaf2'][Math.floor(rnd() * 4)];
-      boomerang(g, x + (i + rnd() * 0.7) * step, y + (j + rnd() * 0.7) * step, 11 + rnd() * 6, rnd() * TAU);
-    }
+    g.save(); g.translate(x, y); table.paint(g, w, h); g.restore();
     if (rails) for (const ry of [y, y + h - 7]) {
       const r = g.createLinearGradient(0, ry, 0, ry + 7);
       r.addColorStop(0, '#fff'); r.addColorStop(0.5, '#75898d'); r.addColorStop(1, '#dfe8e9');
@@ -77,60 +48,28 @@ export function drawRoom(vw, vh, dpr, box, rails) {
 }
 
 // `m` is a mat's rectangle {x0, x1, y0, y1}.
-export function drawMat(g, m) {
-  const x = m.x0 + 6, y = m.y0 + 6, w = m.x1 - m.x0 - 12, h = m.y1 - m.y0 - 12;
-  const sheet = (dy, color) => { g.fillStyle = color; g.beginPath(); g.roundRect(x, y + dy, w, h, 5); g.fill(); };
-  sheet(3, '#17393b38');
-  sheet(0, '#fffaf0');
-  g.strokeStyle = '#d5473d';
-  g.lineWidth = 4;
-  g.strokeRect(x + 9, y + 9, w - 18, h - 18);
-  g.lineWidth = 1.2;
-  g.strokeRect(x + 15, y + 15, w - 30, h - 30);
+export function drawMat(g, m, board) {
+  const w = m.x1 - m.x0 - 12, h = m.y1 - m.y0 - 12;
+  g.save();
+  g.translate(m.x0 + 6, m.y0 + 6);
+  g.fillStyle = '#17393b40';
+  g.beginPath(); g.roundRect(0, 3, w, h, 5); g.fill();
+  g.beginPath(); g.roundRect(0, 0, w, h, 5); g.clip();
+  board.paint(g, w, h);
+  g.restore();
 }
 
-export function makeCoin(R, dpr) {
+export function makeCoin(R, dpr, skin) {
   const size = R * 2 + 4, mid = size / 2;
-  const face = bitmap(size, size, dpr, (g) => {
-    g.translate(mid, mid);
-    g.fillStyle = '#9c6a10';
-    circle(g, 0, 0, R); g.fill();
-    g.strokeStyle = '#6d470a';
-    g.lineWidth = 1;
-    for (let i = 0; i < 56; i++) {
-      const a = (i / 56) * TAU;
-      g.beginPath();
-      g.moveTo(Math.cos(a) * R, Math.sin(a) * R);
-      g.lineTo(Math.cos(a) * (R - 2.5), Math.sin(a) * (R - 2.5));
-      g.stroke();
-    }
-    g.fillStyle = '#eab23a';
-    circle(g, 0, 0, R - 2.5); g.fill();
-    g.strokeStyle = '#a87414';
-    g.lineWidth = 1.5;
-    circle(g, 0, 0, R * 0.74); g.stroke();
-    g.fillStyle = '#a87414';
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * TAU;
-      circle(g, Math.cos(a) * R * 0.83, Math.sin(a) * R * 0.83, R * 0.028); g.fill();
-    }
-    // A letter this bold still reads while the coin turns.
-    g.font = `${R * 1.15}px Shrikhand, serif`;
-    g.textAlign = 'center';
-    g.textBaseline = 'alphabetic';
-    const m = g.measureText('F');
-    const tx = (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2;
-    const ty = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
-    g.fillStyle = '#ffe49a'; g.fillText('F', tx + 1, ty + 1.2);
-    g.fillStyle = '#93620c'; g.fillText('F', tx, ty);
-  });
+  const face = bitmap(size, size, dpr, (g) => { g.translate(mid, mid); skin.paint(g, R); });
   // The light stays put while the coin turns under it.
   const shine = bitmap(size, size, dpr, (g) => {
     g.translate(mid, mid);
     circle(g, 0, 0, R - 1); g.clip();
     const s = g.createLinearGradient(-R, -R, R, R);
-    s.addColorStop(0, '#fff8'); s.addColorStop(0.32, '#fff2'); s.addColorStop(0.44, '#fff9');
-    s.addColorStop(0.54, '#fff0'); s.addColorStop(1, '#5a340055');
+    if (skin.shine) { s.addColorStop(0, '#fff8'); s.addColorStop(0.32, '#fff2'); s.addColorStop(0.44, '#fff9'); s.addColorStop(0.54, '#fff0'); }
+    else { s.addColorStop(0, '#fff5'); s.addColorStop(0.5, '#fff0'); }
+    s.addColorStop(1, '#5a340055');
     g.fillStyle = s;
     g.fillRect(-R, -R, R * 2, R * 2);
   });
@@ -168,9 +107,10 @@ export function drawCoaster(g, t, pop) {
   g.fillStyle = '#2f8f86'; circle(g, t.x, t.y, r * 0.3); g.fill();
 }
 
-export function drawPatch(g, p) {
+export function drawPatch(g, p, grow = 1) {
   g.save();
   g.translate(p.x, p.y);
+  g.scale(grow, grow);
   const blob = (r) => {
     g.beginPath();
     for (let i = 0; i <= 40; i++) {
@@ -179,17 +119,19 @@ export function drawPatch(g, p) {
     }
     g.closePath();
   };
-  g.fillStyle = '#5b2f16d8'; blob(p.r); g.fill();
+  blob(p.r);
+  g.strokeStyle = '#fff6e690'; g.lineWidth = 7; g.stroke(); // keeps it visible on dark tables
+  g.fillStyle = '#5b2f16'; g.fill();
   g.strokeStyle = '#3d1d0bcc'; g.lineWidth = 2.5; g.stroke();
   g.strokeStyle = '#ffffff70'; g.lineWidth = 4; g.lineCap = 'round';
   g.beginPath(); g.arc(0, 0, p.r * 0.78, 3.5, 4.4); g.stroke();
   g.restore();
 }
 
-export function drawObstacle(g, o, pop) {
+export function drawObstacle(g, o, pop = 1, y = o.y) {
   const r = o.r * pop;
   g.save();
-  g.translate(o.x, o.y);
+  g.translate(o.x, y);
   g.fillStyle = '#0b282950'; circle(g, 3, 7, r); g.fill();
   if (o.kind === 'salt' || o.kind === 'pepper') {
     const m = g.createLinearGradient(-r, -r, r, r);

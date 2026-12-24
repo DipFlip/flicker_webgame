@@ -3,6 +3,7 @@ import { Match } from './match.js';
 import { LEVELS, RALLY } from './levels.js';
 import { Bot } from './bot.js';
 import * as art from './art.js';
+import { SKINS, find, howTo, isOpen } from './skins.js';
 import { play, buzz, unlock, setMuted } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -13,6 +14,8 @@ const store = (() => {
   let d = {};
   try { d = JSON.parse(localStorage.getItem('flicker')) || {}; } catch { /* private mode */ }
   d.stars ||= {};
+  d.skin ||= {};
+  d.known ||= []; // skins the player has been told about
   d.save = () => { try { localStorage.setItem('flicker', JSON.stringify({ ...d, save: undefined })); } catch { /* same */ } };
   return d;
 })();
@@ -22,12 +25,61 @@ let screen = 'menu', level = DEMO, world, match, bot;
 let view = { w: 0, h: 0, dpr: 1 }, box = { x: 0, y: 0, w: 1, h: 1 };
 let room, coinArt, sceneAt = 0;
 let effects = [];
+let leaving = { obstacles: [], patches: [] }; // the previous table, on its way out
+let current = leaving; // what is on the table now
 let shown = {}; // mats as drawn, easing towards their real size
 let comboAt = 0;
 let lastRun = ''; // how the previous rally went, shown until the next flick
 
 const pips = (n, of) => Array.from({ length: of }, (_, i) => `<i class="pip${i < n ? ' on' : ''}"></i>`).join('');
 const rating = (n) => `<span class="rating" role="img" aria-label="${n} of 3">${pips(n, 3)}</span>`;
+
+// ---- skins and what unlocks them ---------------------------------------------
+
+const stats = () => ({ ...store, stars: Object.values(store.stars).reduce((a, b) => a + b, 0) });
+const skin = (kind) => find(kind, store.skin[kind], stats());
+
+// Names of skins opened since last time, ready to show, or ''.
+function unlocks() {
+  const now = stats(), fresh = [];
+  for (const [kind, { list }] of Object.entries(SKINS)) for (const s of list) {
+    const key = `${kind}:${s.id}`;
+    if (!s.need || !isOpen(s, now) || store.known.includes(key)) continue;
+    store.known.push(key);
+    fresh.push(`${s.name} ${kind}`);
+  }
+  if (fresh.length) { store.unseen = true; store.save(); }
+  return fresh.length ? `Unlocked: ${fresh.join(', ')}` : '';
+}
+
+function renderSkins() {
+  const now = stats();
+  $('racks').replaceChildren(...Object.entries(SKINS).flatMap(([kind, { title, list }]) => {
+    const h = document.createElement('h3'), rack = document.createElement('div');
+    h.textContent = title;
+    rack.className = 'rack';
+    for (const s of list) {
+      const b = document.createElement('button'), c = document.createElement('canvas'), open = isOpen(s, now);
+      c.width = 168; c.height = 120;
+      const p = c.getContext('2d');
+      p.scale(2, 2);
+      if (kind === 'coin') p.drawImage(art.makeCoin(27, 2, s).face, 13, 1, 58, 58);
+      else {
+        const [x, w] = kind === 'board' ? [21, 42] : [0, 84];
+        p.beginPath(); p.roundRect(x, 1, w, 58, 4); p.clip();
+        p.translate(x, 1);
+        p.scale(0.5, 0.5);
+        s.paint(p, w * 2, 116);
+      }
+      b.append(c, open ? s.name : howTo(s));
+      b.disabled = !open;
+      b.setAttribute('aria-pressed', skin(kind) === s);
+      b.onclick = () => { store.skin[kind] = s.id; store.save(); redraw(); renderSkins(); };
+      rack.append(b);
+    }
+    return [h, rack];
+  }));
+}
 
 // ---- layout ----------------------------------------------------------------
 
@@ -38,27 +90,20 @@ function layout() {
   view = { w, h, dpr };
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
-  const side = Math.max(16, s.Left, s.Right), wide = w > h;
+  const side = Math.max(16, s.Left, s.Right), wide = w > h, home = $('home').style;
 
-  if (screen === 'menu') {
-    const list = document.querySelector('#menu .check').style, title = $('menu').querySelector('h1').style;
-    if (wide) {
-      const lw = Math.min(380, w * 0.42), th = Math.min(h * 0.24, 100);
-      Object.assign(list, { left: `${w - side - lw}px`, top: '12px', width: `${lw}px`, height: `${h - 12 - Math.max(12, s.Bottom)}px` });
-      Object.assign(title, { left: `${side + 4}px`, top: `${s.Top + 14}px` });
-      box = { x: side + 7, y: s.Top + th + 18, w: w - lw - side * 2 - 34, h: h - s.Top - th - 40 - s.Bottom };
-      box.h = Math.min(box.h, box.w * 0.7);
-    } else {
-      const th = 92, bh = Math.min(h * 0.3, w * 0.66), top = s.Top + th + bh + 34;
-      Object.assign(list, { left: '16px', top: `${top}px`, width: `${w - 32}px`, height: `${h - top - Math.max(14, s.Bottom)}px` });
-      Object.assign(title, { left: '20px', top: `${s.Top + 22}px` });
-      box = { x: 23, y: s.Top + th, w: w - 46, h: bh };
-    }
+  if (screen === 'menu' && !wide) {
+    // Upright, the menu sits under the table; sideways, it lies in the middle and the coin slides beneath it.
+    const cardH = 300, gap = 26, th = Math.min(w * 0.72, h - s.Top - s.Bottom - cardH - gap - 40);
+    const top = s.Top + Math.max(16, (h - s.Top - s.Bottom - th - gap - cardH) / 2);
+    box = { x: 16, y: top, w: w - 32, h: th };
+    Object.assign(home, { left: '50%', top: `${top + th + gap + cardH / 2}px`, width: `${Math.min(380, w - 32)}px` });
   } else {
     // Edge to edge, apart from the table's own rim and a little room for the notch and home bar.
     const mx = Math.max(9, side - 22), mt = Math.max(9, s.Top), mb = Math.max(9, s.Bottom * 0.6);
     const tw = w - mx * 2, room = h - mt - mb, th = Math.min(room, wide ? tw * 0.7 : tw * 0.9);
     box = { x: mx, y: mt + (room - th) / 2, w: tw, h: th };
+    Object.assign(home, { left: `${box.x + tw / 2}px`, top: `${box.y + th / 2}px`, width: `${Math.min(360, tw * 0.42)}px` });
   }
   const hint = $('hint').style;
   hint.left = `${box.x + box.w / 2}px`;
@@ -79,13 +124,17 @@ function layout() {
 
 function redraw() {
   if (!world) return;
-  room = art.drawRoom(view.w, view.h, view.dpr, box, world.rails);
-  if (coinArt?.R !== world.R || coinArt.dpr !== view.dpr) coinArt = { ...art.makeCoin(world.R, view.dpr), dpr: view.dpr };
+  room = art.drawRoom(view.w, view.h, view.dpr, box, world.rails, skin('table'));
+  room.rails = world.rails;
+  const coin = skin('coin');
+  if (coinArt?.R !== world.R || coinArt.dpr !== view.dpr || coinArt.id !== coin.id) {
+    coinArt = { ...art.makeCoin(world.R, view.dpr, coin), dpr: view.dpr, id: coin.id };
+  }
 }
 
 // ---- rounds ----------------------------------------------------------------
 
-function start(next, note = '') {
+function start(next, note = '', view = 'home') {
   level = next;
   lastRun = note;
   screen = next === DEMO ? 'menu' : 'play';
@@ -93,11 +142,12 @@ function start(next, note = '') {
   world = match = null;
   layout();
   deal();
-  if (screen === 'menu') renderMenu();
+  if (screen === 'menu') show(view);
 }
 
 function deal() {
   effects = [];
+  leaving = current = { obstacles: [], patches: [] };
   shown = {};
   match = null;
   world = new World(box.w, box.h, onWorld);
@@ -106,12 +156,23 @@ function deal() {
   redraw();
 }
 
-function renderMenu() {
-  $('rally-best').textContent = store.score ? `Best ${store.score}` : 'Endless';
-  $('levels').innerHTML = LEVELS.map((l, i) =>
-    `<li><button data-i="${i}"><span>${l.name}</span>${rating(store.stars[l.id] || 0)}</button></li>`).join('');
-  $('sound').textContent = store.muted ? 'Sound is off' : 'Sound is on';
+function show(view) {
+  $('menu').dataset.view = view;
+  if (view === 'home') {
+    $('best').textContent = store.score ? `High score ${store.score}` : '';
+    $('to-skins').classList.toggle('new', !!store.unseen);
+    $('sound').textContent = store.muted ? 'Sound is off' : 'Sound is on';
+  } else if (view === 'tests') {
+    $('levels').innerHTML = LEVELS.map((l, i) =>
+      `<li><button data-i="${i}"><span>${l.name}</span>${rating(store.stars[l.id] || 0)}</button></li>`).join('');
+  } else {
+    store.unseen = false;
+    store.save();
+    renderSkins();
+  }
 }
+
+const leave = () => start(DEMO, '', level.rally ? 'home' : 'tests');
 
 function hint() {
   let text = '';
@@ -151,12 +212,13 @@ function finished({ stars }) {
   const round = match;
   setTimeout(() => {
     if (match !== round || screen !== 'play') return;
-    const menu = ['Menu', () => start(DEMO)], again = ['Again', () => start(level)];
+    const menu = ['Menu', leave], again = ['Again', () => start(level)];
     if (stars > (store.stars[level.id] || 0)) { store.stars[level.id] = stars; store.save(); }
     const next = LEVELS[LEVELS.indexOf(level) + 1];
     const how = level.times ? `${round.elapsed.toFixed(1)} seconds. Three coins for ${level.times[0]} or less.`
       : `${round.perfects} of ${level.need} perfect.${stars < 3 ? ` Three coins for ${round.perfectsFor(3)}.` : ''}`;
-    panel(level.name, how, next ? [['Next', () => start(next)], again, menu] : [again, menu], stars);
+    const news = unlocks();
+    panel(level.name, news ? `${how} ${news}.` : how, next ? [['Next', () => start(next)], again, menu] : [again, menu], stars);
   }, 700);
 }
 
@@ -168,7 +230,8 @@ function failed() {
     if (level === DEMO) { deal(); return; }
     const { score } = round, points = `${score} ${score === 1 ? 'point' : 'points'}`;
     if (level.rally && score > best) { store.score = score; store.save(); }
-    start(level, !level.rally || !score ? '' : score > best ? `${points}. Your best yet` : `${points}. Best is ${best}`);
+    const result = !level.rally || !score ? '' : score > best ? `${points}. Your best yet` : `${points}. Best is ${best}`;
+    start(level, [result, unlocks()].filter(Boolean).join('. '));
   }, 900);
 }
 
@@ -192,9 +255,10 @@ function onWorld(type, e) {
 function onMatch(type, e) {
   if (type === 'scene') {
     if (world) {
-      const same = room && room.rails === world.rails;
+      leaving = { obstacles: current.obstacles, patches: current.patches };
+      current = { obstacles: e.obstacles ?? [], patches: e.patches ?? [] };
       sceneAt = world.time;
-      if (!same) { redraw(); if (room) room.rails = world.rails; }
+      if (room && room.rails !== world.rails) redraw();
     }
     return;
   }
@@ -207,6 +271,9 @@ function onMatch(type, e) {
   if (type === 'pass') {
     play.catch(e.quality, e.streak);
     comboAt = now();
+    store.catches = (store.catches || 0) + 1;
+    if (level.rally) store.combo = Math.max(store.combo || 0, match.combo);
+    store.save();
     buzz(e.quality === 'perfect' ? [12, 30, 18] : 12);
     const word = { perfect: 'Perfect', good: 'Good', rim: 'Just' }[e.quality];
     say(level.rally ? word : `${word} ${match.n}/${level.need}`);
@@ -283,14 +350,19 @@ function draw() {
   const s = match.scene, age = world.time - sceneAt;
   const pop = Math.min(1, age / 0.18), bounce = pop < 1 ? pop * (1.6 - 0.6 * pop) : 1;
   let clock = null;
+  const board = skin('board');
   const falling = world.coins.filter((c) => c.state === 'fall');
 
   for (const side of ['L', 'R']) {
     const m = world.mat(side), was = shown[side] ??= { ...m };
     for (const k in m) was[k] += (m[k] - was[k]) * 0.2;
-    art.drawMat(g, was);
+    art.drawMat(g, was, board);
   }
-  for (const p of world.patches) art.drawPatch(g, p);
+  // Things already on the table glide to their new places; others grow in or shrink away.
+  const same = (list, o, i) => list[i]?.kind === o.kind && !list[i].move === !o.move;
+  const glide = Math.min(1, age / 0.35), ease = glide * glide * (3 - 2 * glide);
+  if (glide < 1) leaving.patches.forEach((p, i) => { if (!same(world.patches, p, i)) art.drawPatch(g, p, 1 - ease); });
+  world.patches.forEach((p, i) => art.drawPatch(g, p, same(leaving.patches, p, i) ? 1 : ease));
   if (s.coaster) art.drawCoaster(g, s.coaster, bounce);
   for (const c of world.coins) trail(c);
   for (const c of world.coins) {
@@ -304,7 +376,11 @@ function draw() {
     const k = Math.min(1, c.fall / 0.5);
     art.drawCoin(g, coinArt, c, 0, 1 - k * 0.55, c.fall < 0.5 ? 1 : Math.max(0, 1 - (c.fall - 0.5) * 4));
   }
-  for (const o of world.obstacles) art.drawObstacle(g, o, o.move ? 1 : bounce);
+  if (glide < 1) leaving.obstacles.forEach((o, i) => { if (!same(world.obstacles, o, i)) art.drawObstacle(g, o, 1 - ease); });
+  world.obstacles.forEach((o, i) => {
+    const was = same(leaving.obstacles, o, i) && leaving.obstacles[i];
+    art.drawObstacle(g, o, was ? 1 : bounce, was && !o.move ? was.y + (o.y - was.y) * ease : o.y);
+  });
   if (s.napkin) art.drawNapkin(g, world.matW + 2, world.W - world.matW * 2 - 4, world.H, pop);
   for (const f of world.fingers.values()) art.drawFinger(g, f, !!bot);
   if (level.rally && match.combo > 1) art.drawCombo(g, world.W, world.H, match.combo, Math.max(0, 1 - (now() - comboAt) / 0.25));
@@ -357,13 +433,16 @@ function goFull() {
   }
 }
 
-$('back').onclick = () => { play.slide(0); start(DEMO); };
-$('rally').onclick = () => { goFull(); start(RALLY); };
+$('back').onclick = () => { play.slide(0); leave(); };
+$('to-tests').onclick = () => show('tests');
+$('to-skins').onclick = () => show('skins');
+document.querySelectorAll('.home').forEach((b) => { b.onclick = () => show('home'); });
+$('play').onclick = () => { goFull(); start(RALLY); };
 $('levels').onclick = (e) => {
   const b = e.target.closest('button');
   if (b) { goFull(); start(LEVELS[b.dataset.i]); }
 };
-$('sound').onclick = () => { store.muted = !store.muted; setMuted(store.muted); store.save(); renderMenu(); };
+$('sound').onclick = () => { store.muted = !store.muted; setMuted(store.muted); store.save(); show('home'); };
 document.addEventListener('visibilitychange', () => { if (document.hidden && world) { play.slide(0); releaseAll(); } });
 addEventListener('resize', () => { if (world) { releaseAll(); layout(); } });
 

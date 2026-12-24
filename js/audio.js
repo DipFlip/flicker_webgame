@@ -76,8 +76,13 @@ export const play = {
     tone(190, 0.5, 0.09, 0, 80);
     burst(1400, 0.35, 0.035);
     if (quality === 'perfect') {
-      const scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
-      ping(1046 * 2 ** (scale[Math.min(streak - 1, 10)] / 12), 0.12, 0.5, 0.02);
+      // Climbs one octave with the streak, then rocks between the top notes instead of getting shrill.
+      const scale = [0, 2, 4, 7, 9, 12], i = streak - 1;
+      const step = i < scale.length ? scale[i] : [9, 7, 9, 12][(i - scale.length) % 4];
+      const note = 523 * 2 ** (step / 12);
+      tone(note, 0.17, 0.4, 0.02);
+      tone(note * 2, 0.05, 0.22, 0.02);
+      tone(note * 3, 0.015, 0.1, 0.02);
     }
   },
   clink(kind, hit) {

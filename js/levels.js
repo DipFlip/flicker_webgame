@@ -45,16 +45,21 @@ function smallMat(t) {
   return { w: 0.27 - 0.09 * t, h, y: rand(h / 2 + 0.02, 0.98 - h / 2) };
 }
 
-// Puddles with a dry lane beside or, when there are two, between them.
-function puddles(w, n, two) {
-  const r = Math.min(w.H * 0.27, w.W * 0.2), at = (y) => ({ kind: 'coffee', x: w.W / 2, y: w.H * y, r });
-  if (two) return { laneY: 0.5, patches: [at(0.1), at(0.9)] };
-  return n % 2 ? { laneY: 0.76, patches: [at(0.3)] } : { laneY: 0.24, patches: [at(0.7)] };
+// Moving things depend only on the clock, so they glide on from one pass to the next.
+const moving = (w, thing, move) => ({ ...thing, y: move(w.time), move });
+
+// Coffee drifting up and down, with a dry lane beside it or, when there are two puddles, between them.
+function puddles(w, two) {
+  const r = Math.min(w.H * 0.26, w.W * 0.2), swing = (t) => Math.sin(t * 0.9);
+  const puddle = (mid, amp) => moving(w, { kind: 'coffee', x: w.W / 2, r }, (t) => w.H * (mid + amp * swing(t)));
+  if (two) return { laneAt: (t) => w.H * (0.5 + 0.14 * swing(t)), patches: [puddle(0.08, 0.14), puddle(0.92, 0.14)] };
+  const one = puddle(0.5, 0.32);
+  return { laneAt: (t) => (one.move(t) > w.H / 2 ? (one.move(t) - r) / 2 : (w.H + one.move(t) + r) / 2), patches: [one] };
 }
 
 function slider(w, r, speed) {
   const mid = w.H / 2, amp = w.H / 2 - r;
-  return { kind: 'saucer', x: w.W / 2, y: mid, r, move: (t) => mid + amp * Math.sin(t * speed) };
+  return moving(w, { kind: 'saucer', x: w.W / 2, r }, (t) => mid + amp * Math.sin(t * speed));
 }
 
 export const LEVELS = [
@@ -94,7 +99,7 @@ export const LEVELS = [
   },
   {
     id: 'spill', name: 'Coffee spill', goal: 'Keep the coin out of the coffee', need: 6,
-    scene: (w, n) => puddles(w, n, n >= 3),
+    scene: (w, n) => puddles(w, n >= 3),
   },
   {
     id: 'boards', name: 'Small plates', goal: 'Hit the mat. It keeps shrinking', need: 6,
@@ -106,9 +111,7 @@ export const LEVELS = [
   },
   {
     id: 'saucer', name: 'Busy waiter', goal: 'Get it past the moving saucer', need: 6,
-    scene: (w, n, to, prev) => ({
-      obstacles: prev?.obstacles ?? [slider(w, w.H * 0.15, 1.3)],
-    }),
+    scene: (w) => ({ obstacles: [slider(w, w.H * 0.15, 1.3)] }),
     check: (c) => (c.clinks ? 'Hit the saucer' : null),
   },
   {
@@ -135,17 +138,14 @@ export const LEVELS = [
 export const RALLY = {
   id: 'rally', name: 'Rally', need: Infinity, rally: true,
   holdTime: (n) => Math.max(1.3, 4 - n * 0.06),
-  scene: (w, n, to, prev) => {
+  scene: (w, n) => {
     const stage = Math.floor(n / 5);
     if (stage === 0) return {};
     const kind = (stage - 1) % 7, hard = Math.min(1, stage / 12);
     if (kind === 0) return { obstacles: gate(w, w.H * rand(0.36, 0.64), w.R * (4.8 - hard * 1.8)).obstacles };
     if (kind === 1) return { mat: smallMat(0.2 + hard * 0.8) };
-    if (kind === 2) return puddles(w, n, stage > 7);
-    if (kind === 3) {
-      return prev?.stage === stage ? { stage, obstacles: prev.obstacles }
-        : { stage, obstacles: [slider(w, w.H * 0.15, 1.1 + hard * 1.4)] };
-    }
+    if (kind === 2) return puddles(w, stage > 7);
+    if (kind === 3) return { obstacles: [slider(w, w.H * 0.15, 1.1 + hard * 1.4)] };
     if (kind === 4) return wall(w, w.H * rand(0.3, 0.7), w.R * (4.4 - hard * 1.4));
     if (kind === 5) return { napkin: true };
     return { rails: true, obstacles: [cup(w, w.W / 2, w.H * rand(0.4, 0.6), w.H * (0.15 + hard * 0.05))] };

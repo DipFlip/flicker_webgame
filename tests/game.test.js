@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { World } from '../js/physics.js';
 import { Match } from '../js/match.js';
 import { LEVELS, RALLY } from '../js/levels.js';
+import { SKINS, find, howTo } from '../js/skins.js';
 import { Bot, speedFor, straight } from '../js/bot.js';
 
 const SCREENS = { landscape: [794, 366], portrait: [372, 335] };
@@ -43,7 +44,8 @@ const AIMS = {
     return Math.abs(o.move(w.time + reach) - w.H / 2) > w.H * 0.2 ? aimAt(w, s, y, w.W / 2, y, w.W * 0.66) : null;
   },
   spill: (w, c, s, m) => {
-    const y = w.H * m.scene.laneY;
+    const y = m.scene.laneAt(w.time + (w.W * 0.3) / w.flickSpeed(speedFor(w, w.W * 0.66)) + 0.3);
+    if (y < w.R || y > w.H - w.R) return null; // wait for the lane to open
     return aimAt(w, s, y, w.W / 2, y, w.W * 0.66);
   },
   squeeze: (w, c, s, m) => aimAt(w, s, m.scene.gapY, w.W / 2, m.scene.gapY, w.W * 0.66),
@@ -72,10 +74,10 @@ for (const [name, size] of Object.entries(SCREENS)) {
 
   test(`every rally table can be passed (${name})`, () => {
     for (let stage = 0; stage < 16; stage++) {
-      const level = { ...RALLY, need: 2, holdTime: () => 9, scene: (w, n, to, prev) => RALLY.scene(w, stage * 5 + n, to, prev) };
+      const level = { ...RALLY, need: 2, holdTime: () => 9, scene: (w, n, to) => RALLY.scene(w, stage * 5 + n, to) };
       const aim = (w, c, s, m) => {
         if (m.scene.gapY) return AIMS.squeeze(w, c, s, m);
-        if (m.scene.laneY) return AIMS.spill(w, c, s, m);
+        if (m.scene.laneAt) return AIMS.spill(w, c, s, m);
         if (m.scene.mat) return AIMS.boards(w, c, s, m);
         if (m.scene.rails) return AIMS.rail(w, c, s, m);
         if (w.obstacles[0]?.move) return AIMS.saucer(w, c, s, m);
@@ -198,4 +200,20 @@ test('a coin that stops before it is caught breaks the combo but not the run', (
   bot.catchCoins = true;
   while (!match.combo && world.time < 120) { bot.update(); world.step(1 / 60); match.update(); }
   assert.equal(match.combo, 1);
+});
+
+test('moving things carry on from pass to pass', () => {
+  const w = new World(...SCREENS.landscape);
+  w.time = 7.3;
+  for (const id of ['spill', 'saucer']) {
+    const level = LEVELS.find((l) => l.id === id), a = level.scene(w, 0, 'R'), b = level.scene(w, 1, 'L');
+    const thing = (s) => (s.patches ?? s.obstacles)[0];
+    assert.equal(thing(a).y, thing(b).y);
+  }
+});
+
+test('locked skins fall back to the first one', () => {
+  assert.equal(find('coin', 'cookie', {}).id, 'gold');
+  assert.equal(find('coin', 'cookie', { score: 250 }).id, 'cookie');
+  for (const { list } of Object.values(SKINS)) for (const s of list.slice(1)) assert.ok(howTo(s));
 });

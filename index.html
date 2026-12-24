@@ -23,12 +23,21 @@
 <button id="back" aria-label="Back to the menu"><svg viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button>
 <p id="hint" role="status"></p>
 
-<main id="menu">
-  <h1>Flicker</h1>
-  <section class="check">
-    <button id="rally"><span>Rally</span><small id="rally-best"></small></button>
-    <ol id="levels"></ol>
+<main id="menu" data-view="home">
+  <section id="home" class="check">
+    <h1>Flicker</h1>
+    <p id="best"></p>
+    <button id="play" class="big">Play</button>
+    <div class="row"><button id="to-tests">Skill tests</button><button id="to-skins">Skins</button></div>
     <button id="sound"></button>
+  </section>
+  <section id="tests" class="check sheet">
+    <header><button class="home" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button><h2>Skill tests</h2></header>
+    <ol id="levels"></ol>
+  </section>
+  <section id="skins" class="check sheet">
+    <header><button class="home" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button><h2>Skins</h2></header>
+    <div id="racks"></div>
   </section>
 </main>
 

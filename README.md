@@ -25,5 +25,6 @@ Plain HTML, CSS and JavaScript with no build step. `npm start` serves the folder
 | `js/levels.js` | The skill tests and the rally's stages. Add a test by adding an entry |
 | `js/match.js` | Counting passes, judging catches |
 | `js/main.js` | Screens, touch input and drawing order |
+| `js/skins.js` | Coins, tables and boards, and what unlocks each |
 | `js/art.js`, `js/audio.js` | Everything drawn and heard, all generated in code |
 | `js/bot.js` | Plays the demo on the menu and the tests |

@@ -8,6 +8,7 @@ export class Match {
     Object.assign(this, { world, level, emit });
     this.n = 0;
     this.perfects = 0;
+    this.bestCombo = 0;
     this.combo = 0; // catches in a row without the coin stopping first
     this.score = 0;
     this.mats = {};
@@ -23,7 +24,7 @@ export class Match {
   }
 
   build() {
-    const scene = { ...this.level.scene(this.world, this.n, this.to, this.scene) };
+    const scene = { ...this.level.scene(this.world, this.n, this.to) };
     // Only the receiving mat changes; the coin is still lying on the other one.
     this.mats = scene.mat ? { ...this.mats, [this.to]: scene.mat } : {};
     this.scene = { ...scene, mats: this.mats };
@@ -97,6 +98,7 @@ export class Match {
     if (quality === 'perfect') this.perfects++;
     // Every catch is worth the combo so far, and a perfect one twice that.
     this.combo++;
+    this.bestCombo = Math.max(this.bestCombo, this.combo);
     this.score += this.combo * (quality === 'perfect' ? 2 : 1);
     this.emit('pass', { coin, quality, streak: this.streak });
     if (this.n >= this.level.need) { this.finish(); return; }

@@ -43,7 +43,7 @@ export class World {
     return this.minFlick + (this.maxSpeed - this.minFlick) * (1 - Math.exp(-(v - soft) / (1300 * this.scale)));
   }
 
-  // obstacles: circles {x,y,r,move?}, rails: bounce off top/bottom edges, patches: puddles {x,y,r},
+  // obstacles: circles {x,y,r,move?}, rails: bounce off top/bottom edges, patches: puddles {x,y,r,move?},
   // mats: {L, R}, each {w, h, y} as shares of the table; a missing one is full size
   setScene({ obstacles = [], rails = false, patches = [], mats = {} }) {
     this.mats = mats;
@@ -190,6 +190,7 @@ export class World {
       o.vy = (y - o.y) / h;
       o.y = y;
     }
+    for (const p of this.patches) if (p.move) p.y = p.move(this.time);
     for (const c of this.coins) {
       if (c.state === 'held') this.stepHeld(c, h);
       else if (c.state === 'fall') this.stepFall(c, h);
