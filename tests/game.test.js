@@ -7,7 +7,7 @@ import { LEVELS, RALLY, dryLane } from '../js/levels.js';
 import { SKINS, find, howTo } from '../js/skins.js';
 import { Bot, speedFor, straight } from '../js/bot.js';
 
-const SCREENS = { landscape: [794, 366], portrait: [372, 335] };
+const SCREENS = { phone: [794, 366], 'small phone': [550, 302], tablet: [1006, 704] };
 
 function play(level, [W, H], opts, seconds = 90) {
   let match;
@@ -52,7 +52,36 @@ function plan(w, c, side, m) {
   return best === null ? null : { y: best, dir: side === 'L' ? 0 : Math.PI, speed };
 }
 
+// Tries shots on a copy of the table until one gets there. Finds bank shots too.
+function search(w, c, side, m, tries = 400) {
+  const from = w.mat(side), to = side === 'L' ? 'R' : 'L', flip = side === 'L' ? 0 : Math.PI;
+  for (let i = 0; i < tries; i++) {
+    const y = from.y0 + (from.y1 - from.y0) * (0.15 + 0.7 * Math.random());
+    const lean = (i % 3 ? 0.95 : 0.3) * (Math.random() * 2 - 1);
+    const shot = { y: Math.min(w.H - w.R, Math.max(w.R, y)), dir: flip + (side === 'L' ? lean : -lean), speed: speedFor(w, w.W * (0.66 + Math.random() * 0.5)) };
+    if (works(w, c, to, shot, m)) return shot;
+  }
+  return null;
+}
+function works(w, c, to, shot, m) {
+  const events = [], copy = new World(w.W, w.H, (type, e) => events.push([type, e]));
+  copy.setScene({ ...m.scene, obstacles: w.obstacles.map((o) => ({ ...o })) });
+  copy.time = w.time;
+  const coin = copy.addCoin('L'), bot = new Bot(copy, { aim: () => shot, pause: 0 });
+  Object.assign(coin, { x: c.x, y: c.y, since: -9 });
+  while (copy.time < w.time + 3) {
+    bot.update(); copy.step(1 / 60);
+    for (const [type, e] of events.splice(0)) {
+      if (type === 'grab' && e.side === to) return !m.level.check?.({ ...coin, x: e.x, y: e.y, offset: e.offset }, copy, m.scene);
+      if (['stop', 'drop', 'bump'].includes(type)) return false;
+    }
+  }
+  return false;
+}
+
 const AIMS = {
+  double: search,
+  bank: search,
   coaster: (w, c, s, m) => aimAt(w, s, m.scene.coaster.y, m.scene.coaster.x, m.scene.coaster.y, w.W * 0.66),
   gate: plan,
   saucer: plan,
@@ -94,25 +123,19 @@ for (const [name, size] of Object.entries(SCREENS)) {
   }
 
   test(`every rally table can be passed (${name})`, () => {
-    for (let stage = 0; stage < 16; stage++) {
-      const level = { ...RALLY, need: 2, holdTime: () => 9, scene: (w, n, to, prev) => RALLY.scene(w, stage * 5 + n, to, prev) };
-      const aim = (w, c, s, m) => {
-        if (m.scene.mat) return AIMS.boards(w, c, s, m);
-        if (m.scene.rails) return AIMS.rail(w, c, s, m);
-        if (w.obstacles.length) return plan(w, c, s, m);
-        return straight(w, c, s);
-      };
+    for (let stage = 0; stage <= RALLY.tables * 2; stage++) {
+      const level = { ...RALLY, need: RALLY.stage, holdTime: () => 9, scene: (w, n, to, prev) => RALLY.scene(w, stage * RALLY.stage + n, to, prev) };
       const logs = [];
-      while (logs.length < 10 && !logs.at(-1)?.includes('finish')) logs.push(play(level, size, { aim }).log);
+      while (logs.length < 10 && !logs.at(-1)?.includes('finish')) logs.push(play(level, size, { aim: search, pause: 0 }).log);
       assert.ok(logs.at(-1).includes('finish'), `stage ${stage}: ${logs.join(' | ')}`);
     }
   });
 }
 
 test('a coin nobody touches in a rally runs out of time', () => {
-  const { match } = play(RALLY, SCREENS.landscape, { pause: 99 }, 5);
+  const { match } = play(RALLY, SCREENS.phone, { pause: 99 }, 5);
   assert.ok(!match.over, 'no clock on a fresh coin');
-  const late = play(RALLY, SCREENS.landscape, { aim: (w, c, s, m) => (m.n ? null : straight(w, c, s)) }, 60);
+  const late = play(RALLY, SCREENS.phone, { aim: (w, c, s, m) => (m.n ? null : straight(w, c, s)) }, 60);
   assert.ok(late.log.includes('Too slow'));
 });
 
@@ -137,7 +160,7 @@ test('the coin cannot be carried across the table', () => {
 // A person's swipes are uneven. Most of them should end up somewhere the other hand can catch.
 for (const [name, [W, H]] of Object.entries(SCREENS)) test(`ordinary uneven swipes get across (${name})`, () => {
   let good = 0, all = 0;
-  for (let v = 250; v <= 3500; v += 125) for (let deg = -20; deg <= 20; deg += 4) {
+  for (let v = 250 * Math.max(1, W / 794); v <= 3500; v += 125) for (let deg = -20; deg <= 20; deg += 4) {
     const events = [], w = new World(W, H, (t) => events.push(t)), c = w.addCoin('L'), a = (deg * Math.PI) / 180;
     const len = w.matW * 0.4, x = c.x, y = c.y;
     w.fingerDown(1, x, y, 0);
@@ -196,14 +219,14 @@ test('a curved swipe still slides straight', () => {
 });
 
 test('one miss ends the attempt', () => {
-  const { log } = play(LEVELS[0], SCREENS.landscape, { aim: (w, c, s) => ({ y: w.H / 2, dir: s === 'L' ? 1.4 : 1.74, speed: 6000 }) });
+  const { log } = play(LEVELS[0], SCREENS.phone, { aim: (w, c, s) => ({ y: w.H / 2, dir: s === 'L' ? 1.4 : 1.74, speed: 6000 }) });
   assert.deepEqual(log.filter((l) => l !== 'scene'), ['Dropped']);
 });
 
 test('a coin that stops before it is caught breaks the combo but not the run', () => {
   const calm = { ...RALLY, holdTime: () => 9, scene: () => ({}) };
   let match;
-  const log = [], world = new World(...SCREENS.landscape, (t, e) => match?.handle(t, e));
+  const log = [], world = new World(...SCREENS.phone, (t, e) => match?.handle(t, e));
   match = new Match(world, calm, (type) => log.push(type));
   const bot = new Bot(world);
   while (match.combo < 3 && world.time < 60) { bot.update(); world.step(1 / 60); match.update(); }
@@ -221,7 +244,7 @@ test('a coin that stops before it is caught breaks the combo but not the run', (
 });
 
 test('the cup carries on from pass to pass, and its stains stay put', () => {
-  const w = new World(...SCREENS.landscape), level = LEVELS.find((l) => l.id === 'spill');
+  const w = new World(...SCREENS.phone), level = LEVELS.find((l) => l.id === 'spill');
   let scene = null, most = 0;
   for (let n = 0; n < 40; n++) {
     w.time = n * 1.37;
@@ -247,7 +270,7 @@ test('coffee stops a gentle pass but not a hard one', () => {
 });
 
 test('a runaway cup sets off from the middle and then carries on', () => {
-  const w = new World(...SCREENS.landscape), level = LEVELS.find((l) => l.id === 'runaway');
+  const w = new World(...SCREENS.phone), level = LEVELS.find((l) => l.id === 'runaway');
   for (let i = 0; i < 50; i++) {
     w.time = i * 3.7;
     const first = level.scene(w, 0, 'R', null), cup = first.obstacles[0];
@@ -258,8 +281,22 @@ test('a runaway cup sets off from the middle and then carries on', () => {
   }
 });
 
+test('a bank shot table has no straight way across', () => {
+  const level = LEVELS.find((l) => l.id === 'bank');
+  for (const [W, H] of Object.values(SCREENS)) for (let i = 0; i < 10; i++) {
+    const w = new World(W, H), m = { level: {}, scene: null };
+    w.setScene({ mats: { L: level.scene(w, 0, 'L', null).mat } });
+    const scene = level.scene(w, 1, 'R', { low: w.mats.L.y < 0.5 });
+    m.scene = { ...scene, rails: false, mats: { L: w.mats.L, R: scene.mat } };
+    m.level.check = (c) => (c.rimHits || c.clinks ? 'bounced' : null);
+    w.setScene(m.scene);
+    const c = w.addCoin('L');
+    assert.equal(search(w, c, 'L', m, 150), null);
+  }
+});
+
 test('a cup shoves a held coin but never off the table', () => {
-  const w = new World(...SCREENS.landscape), c = w.addCoin('L'), events = [];
+  const w = new World(...SCREENS.phone), c = w.addCoin('L'), events = [];
   w.emit = (t) => events.push(t);
   w.setScene({ obstacles: [{ kind: 'cup', x: 260, y: c.y, r: 36, move: (t) => ({ x: 260 - 90 * t, y: 183 }) }] });
   w.fingerDown(1, c.x, c.y, 0);
@@ -275,7 +312,7 @@ test('locked skins fall back to the first one', () => {
 });
 
 test('a coin resting half off the mat can be picked up and held', () => {
-  const w = new World(...SCREENS.portrait), c = w.addCoin('L');
+  const w = new World(...SCREENS['small phone']), c = w.addCoin('L');
   c.x = w.mat('L').x1 + w.R * 0.8;
   w.fingerDown(1, c.x - 8, c.y, 0);
   for (let i = 0; i < 30; i++) w.step(1 / 60);

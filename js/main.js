@@ -10,6 +10,7 @@ import { play, buzz, unlock, setMuted } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('table'), g = canvas.getContext('2d', { alpha: false });
+const upright = matchMedia('(orientation: portrait) and (pointer: coarse)'); // style.css has the same rule
 const DEMO = { id: 'demo', need: Infinity, scene: () => ({}) };
 
 const store = (() => {
@@ -26,6 +27,7 @@ setMuted(!!store.muted);
 let screen = 'menu', level = DEMO, world, match, bot;
 let view = { w: 0, h: 0, dpr: 1 }, box = { x: 0, y: 0, w: 1, h: 1 };
 let diner; // the start screen's room
+let napkin = 0; // how far it is faded in
 let room, coinArt, sceneAt = 0;
 let effects = [];
 let leaving = { obstacles: [], patches: [] }; // the previous table, on its way out
@@ -163,6 +165,7 @@ function redraw() {
 // ---- rounds ----------------------------------------------------------------
 
 function start(next, note = '', view = 'home') {
+  if (next !== level) napkin = 0;
   level = next;
   lastRun = note;
   screen = next === DEMO ? 'menu' : 'play';
@@ -410,7 +413,10 @@ function draw() {
     const was = same(leaving.obstacles, o, i) && leaving.obstacles[i];
     art.drawObstacle(g, o, was ? 1 : bounce, ...(was && !o.move ? [was.x + (o.x - was.x) * ease, was.y + (o.y - was.y) * ease] : [o.x, o.y]));
   });
-  if (s.napkin) art.drawNapkin(g, world.matW + 2, world.W - world.matW * 2 - 4, world.H, pop);
+  // The napkin is laid once and stays until the table changes.
+  napkin = Math.max(0, Math.min(1, napkin + (s.napkin ? 0.1 : -0.1)));
+  const cover = (world.W - world.matW * 2) * 0.8;
+  if (napkin) art.drawNapkin(g, (world.W - cover) / 2, cover, world.H, napkin);
   for (const f of world.fingers.values()) art.drawFinger(g, f, false);
   const kick = Math.max(0, 1 - (now() - comboAt) / 0.25);
   if (level.rally && match.combo > 1) art.drawCombo(g, world.W, world.H, match.combo, kick);
@@ -424,7 +430,7 @@ function frame(ms) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (ms - last) / 1000);
   last = ms;
-  if (!world || dt <= 0) return;
+  if (!world || dt <= 0 || upright.matches) return; // the game waits while the phone is upright
   if (screen !== 'panel') {
     bot?.update();
     world.step(dt);
@@ -457,10 +463,13 @@ canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: fals
 for (const type of ['gesturestart', 'contextmenu']) document.addEventListener(type, (e) => e.preventDefault());
 for (const type of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(type, unlock, { passive: true });
 
+const screenLock = globalThis.screen.orientation?.lock?.bind(globalThis.screen.orientation);
+
 // Hides the browser's bars where that's possible (Android; iPhones only from the home screen).
 function goFull() {
   if (matchMedia('(pointer: coarse)').matches && !document.fullscreenElement) {
-    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {});
+    // Android can also be told to stay sideways once it's full screen.
+    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.then(() => screenLock?.('landscape')).catch(() => {});
   }
 }
 
@@ -475,7 +484,15 @@ $('levels').onclick = (e) => {
 };
 $('sound').onclick = () => { store.muted = !store.muted; setMuted(store.muted); store.save(); show('home'); };
 document.addEventListener('visibilitychange', () => { if (document.hidden && world) { play.slide(0); releaseAll(); } });
-addEventListener('resize', () => { if (world) { releaseAll(); layout(); } });
+function turned() {
+  if (!world) return;
+  play.slide(0);
+  releaseAll();
+  if (!upright.matches && (view.w !== innerWidth || view.h !== innerHeight)) layout();
+}
+addEventListener('resize', turned);
+upright.addEventListener('change', turned);
+$('turn').onclick = goFull;
 
 document.fonts.load('20px Shrikhand').finally(() => {
   start(DEMO);

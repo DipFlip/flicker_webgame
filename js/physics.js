@@ -30,9 +30,9 @@ export class World {
     this.R = clamp(Math.min(H * 0.095, W * 0.068), 20, 36);
     this.scale = Math.sqrt(W / 760);
     this.friction = 380 * this.scale;
-    // The softest real flick just reaches the far mat; the hardest is about twice that.
+    // The softest real flick just reaches the far mat; the hardest is over two and a half times that.
     this.minFlick = Math.sqrt(2 * this.friction * W * 0.55);
-    this.maxSpeed = this.minFlick * 2.04;
+    this.maxSpeed = this.minFlick * 2.65;
     this.rimHop = this.maxSpeed * 0.75; // hit the table's raised rim harder than this and the coin jumps it
   }
 
@@ -43,7 +43,7 @@ export class World {
     if (v < soft) return this.minFlick * (v / soft);
     const push = (v - soft) / (1300 * this.scale);
     // Ordinary swipes level off early; only a really hard one gets the last bit of speed.
-    return this.minFlick * (1 + 0.7 * (1 - Math.exp(-push))) + this.minFlick * 0.34 * (1 - Math.exp(-push / 1.5)) ** 2;
+    return this.minFlick * (1 + 0.7 * (1 - Math.exp(-push)) + 0.95 * (1 - Math.exp(-push / 1.8)) ** 2);
   }
 
   // obstacles: circles {x,y,r,move?}, rails: bounce off top/bottom edges, patches: puddles {x,y,r},

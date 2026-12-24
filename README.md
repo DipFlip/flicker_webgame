@@ -1,6 +1,6 @@
 # Flicker
 
-A two-finger dexterity game for phones. Flick a coin across a diner table with one index finger, catch it with the other. Best with the phone sideways.
+A two-finger dexterity game for phones. Flick a coin across a diner table with one index finger, catch it with the other. It is played with the phone sideways, and asks for that when it isn't.
 
 - **Flick:** press the coin, swipe, let go. The coin slides straight along the line of your swipe.
 - **Catch:** press the coin as it slides over the other place mat. Closer to the middle is better; only the rim and it squirts away.
@@ -8,7 +8,7 @@ A two-finger dexterity game for phones. Flick a coin across a diner table with o
 
 The table has a raised rim that stops all but wild shots, and the mats slow an arriving coin.
 
-There is an endless rally and 15 skill tests. One miss ends the attempt and the table is laid again straight away. A coin that stops before it's caught only breaks the combo, which is what a rally is scored on.
+There is an endless rally and 17 skill tests. One miss ends the attempt and the table is laid again straight away. A coin that stops before it's caught only breaks the combo, which is what a rally is scored on.
 
 ## Run it
 

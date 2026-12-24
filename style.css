@@ -42,15 +42,16 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 }
 #hint.on { opacity: 1; }
 
-/* Only a tip: the game plays upright too. The top of an upright screen is always clear of the table. */
+/* The game is played sideways only. main.js holds it still under the same rule. */
 #turn {
-  position: absolute; display: none; pointer-events: none; left: 50%; transform: translateX(-50%);
-  top: calc(env(safe-area-inset-top) + 14px); align-items: center; gap: 9px; width: max-content;
-  background: #0c0709cc; color: var(--cream); padding: 7px 16px 7px 10px; border-radius: 6px; font-size: 20px;
+  position: absolute; inset: 0; z-index: 3; display: none; place-content: center; justify-items: center; gap: 14px;
+  padding: 24px; text-align: center; background: #0c0709;
 }
-#turn svg { width: 32px; fill: none; stroke: #f4bf4f; stroke-width: 2; stroke-linecap: round; animation: turn 3s ease-in-out infinite; }
+#turn svg { width: 110px; margin-bottom: 14px; fill: none; stroke: #f4bf4f; stroke-width: 1.4; stroke-linecap: round; animation: turn 3s ease-in-out infinite; }
+#turn h2 { font: 400 32px/1.15 Shrikhand, serif; }
+#turn p { font-size: 19px; opacity: .75; }
 @keyframes turn { 0%, 25% { transform: none; } 50%, 85% { transform: rotate(-90deg); } 100% { transform: none; } }
-@media (orientation: portrait) and (pointer: coarse) { #turn { display: flex; } }
+@media (orientation: portrait) and (pointer: coarse) { #turn { display: grid; } }
 @media (prefers-reduced-motion: reduce) { #turn svg { animation: none; transform: rotate(-90deg); } }
 
 .check { color: var(--ink); background: var(--paper); padding: 12px 16px; border-radius: 3px; box-shadow: 0 8px 24px #0008; }

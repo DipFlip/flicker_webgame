@@ -9,10 +9,10 @@ function coaster(w, side, y, k) {
 }
 const cup = (w, x, y, r) => ({ kind: 'cup', x, y, r });
 
-// Salt and pepper somewhere in the middle, `gap` apart. Place and spacing change every time.
-function gate(w, gap) {
+// Salt and pepper `gap` apart, somewhere in the middle unless told where.
+function gate(w, gap, x = w.W * rand(0.38, 0.62), at = rand(0, w.H)) {
   const r = w.R * 0.75, room = Math.min(w.H / 2, gap / 2 + r * 1.6);
-  const x = w.W * rand(0.38, 0.62), y = rand(room, w.H - room);
+  const y = Math.min(w.H - room, Math.max(room, at));
   return {
     x, y, gap,
     obstacles: [
@@ -25,7 +25,7 @@ const throughGate = (c, w, s) =>
   (c.crossY === null || Math.abs(c.crossY - s.gate.y) > s.gate.gap / 2 ? 'Around the shakers' : null);
 
 // A row of crockery right across the table with one gap in it.
-function wall(w, y, gap) {
+function wall(w, y, gap, x = w.W / 2) {
   const obstacles = [], sizes = [['salt', 0.75], ['cup', 1.25], ['pepper', 0.75], ['saucer', 1]];
   for (const dir of [-1, 1]) {
     let edge = y + (dir * gap) / 2;
@@ -34,7 +34,7 @@ function wall(w, y, gap) {
       const room = dir > 0 ? w.H - edge : edge;
       if (room < w.R * 1.8) break;
       const [kind, k] = sizes[i % sizes.length], r = Math.min(w.R * k, room / 2);
-      obstacles.push({ kind, x: w.W / 2, y: edge + dir * r, r });
+      obstacles.push({ kind, x, y: edge + dir * r, r });
       edge += dir * (r * 2 + 3);
     }
   }
@@ -45,6 +45,43 @@ function wall(w, y, gap) {
 function smallMat(t) {
   const h = 0.8 - 0.45 * t;
   return { w: 0.27 - 0.09 * t, h, y: rand(h / 2 + 0.02, 0.98 - h / 2) };
+}
+
+// Where a straight shot from the mat the coin is on to the one it's going to crosses x.
+function lane(w, to, mat, x) {
+  const from = w.mat(to === 'R' ? 'L' : 'R'), y0 = (from.y0 + from.y1) / 2, y1 = mat.y * w.H;
+  const far = to === 'R' ? 1 - mat.w / 2 : mat.w / 2, x0 = (from.x0 + from.x1) / 2;
+  return y0 + ((y1 - y0) * (x - x0)) / (far * w.W - x0);
+}
+
+// Two gaps along the table that a straight shot fits through.
+function twoGaps(w, to, mat, gap, row) {
+  const ends = [w.H * rand(0.3, 0.7), w.H * rand(0.3, 0.7)], xs = [w.W * 0.37, w.W * 0.63];
+  const rows = xs.map((x, i) => {
+    const y = mat ? lane(w, to, mat, x) : ends[i];
+    return row === wall ? wall(w, y, gap, x) : gate(w, gap, x, y);
+  });
+  return { obstacles: rows.flatMap((r) => r.obstacles) };
+}
+
+// Both mats sit on one side of the table and the only way past the crockery is along the other,
+// so the coin has to come off the wall. The open side stays the same from pass to pass.
+function bank(w, gap, h, prev) {
+  const low = prev?.low ?? Math.random() < 0.5, flip = (y) => (low ? 1 - y : y);
+  return {
+    low, rails: true, mat: { w: 0.24, h, y: flip(0.96 - h / 2) },
+    obstacles: wall(w, w.H * flip(gap / 2), w.H * gap).obstacles,
+  };
+}
+
+// Crockery in the middle, with a way round it along either wall.
+function roundIt(w, size, h) {
+  const r = Math.min(w.R, (w.H * size) / 4), kinds = ['pepper', 'cup', 'salt'];
+  const n = Math.max(2, Math.round((w.H * size) / (r * 2))), step = (w.H * size) / n;
+  return {
+    rails: true, mat: { w: 0.24, h, y: 0.5 },
+    obstacles: Array.from({ length: n }, (_, i) => ({ kind: kinds[i % 3], x: w.W / 2, y: w.H / 2 + (i - (n - 1) / 2) * step, r: step / 2 - 1 })),
+  };
 }
 
 // Moving things depend only on the clock, so they glide on from one pass to the next.
@@ -146,6 +183,15 @@ export const LEVELS = [
     scene: (w, n) => wall(w, w.H * rand(0.3, 0.7), w.R * (4.2 - n * 0.24)),
   },
   {
+    id: 'double', name: 'Line it up', goal: 'Straight through both gaps', need: 5,
+    scene: (w, n, to) => twoGaps(w, to, null, w.R * (4.8 - n * 0.2), wall),
+  },
+  {
+    id: 'bank', name: 'Bank shot', goal: 'Bounce it off the open wall', need: 5,
+    scene: (w, n, to, prev) => bank(w, 0.42, 0.46, prev),
+    check: (c) => (c.railHits ? null : 'Use the wall'),
+  },
+  {
     id: 'saucer', name: 'Busy waiter', goal: 'Get it past the moving saucer', need: 6,
     scene: (w) => ({ obstacles: [slider(w, 'saucer', w.H * 0.15, 1.3)] }),
     check: (c) => (c.clinks ? 'Hit the saucer' : null),
@@ -174,21 +220,31 @@ export const LEVELS = [
   },
 ];
 
-// Endless mode: every five passes the table changes, and the time to hold the coin shrinks.
+// Endless mode: every few passes the table changes, and the time to hold the coin shrinks.
+// The first round of tables mixes small mats in with some of them, later rounds with all of them.
+const STAGE = 3;
+const TABLES = [
+  (w, { hard, to, mat }) => gate(w, w.R * (rand(3.8, 5.4) - hard), ...(mat ? [w.W / 2, lane(w, to, mat, w.W / 2)] : [])),
+  () => ({}),
+  (w, { hard, n, prev }) => spilling(w, n, prev, slider(w, 'cup', w.H * 0.12, 1 + hard)),
+  (w, { hard, prev }) => bank(w, 0.42 - hard * 0.04, 0.48 - hard * 0.12, prev),
+  (w, { hard, to, mat, round }) => twoGaps(w, to, mat, w.R * (4.8 - hard), round ? wall : gate),
+  (w, { hard }) => ({ obstacles: [slider(w, 'saucer', w.H * 0.15, 1.1 + hard * 1.4)] }),
+  () => ({ napkin: true }),
+  (w, { hard, to, mat }) => wall(w, mat ? lane(w, to, mat, w.W / 2) : w.H * rand(0.3, 0.7), w.R * (4.4 - hard * 1.2)),
+  (w, { hard, n, prev }) => spilling(w, n, prev, runaway(w, 1 + hard * 0.6, prev)),
+  (w, { hard }) => roundIt(w, 0.36 + hard * 0.06, 0.48 - hard * 0.12),
+];
+const SMALL = [1, 5, 6, 7]; // tables with small mats from the start
+
 export const RALLY = {
-  id: 'rally', name: 'Rally', need: Infinity, rally: true,
-  holdTime: (n) => Math.max(1.3, 4 - n * 0.06),
+  id: 'rally', name: 'Rally', need: Infinity, rally: true, stage: STAGE, tables: TABLES.length,
+  holdTime: (n) => Math.max(1.3, 4 - n * 0.09),
   scene: (w, n, to, prev) => {
-    const stage = Math.floor(n / 5);
+    const stage = Math.floor(n / STAGE);
     if (stage === 0) return {};
-    const kind = (stage - 1) % 8, hard = Math.min(1, stage / 12);
-    if (kind === 0) return { obstacles: gate(w, w.R * (rand(3.8, 5.6) - hard)).obstacles };
-    if (kind === 1) return { mat: smallMat(0.2 + hard * 0.8) };
-    if (kind === 2) return spilling(w, n, prev, slider(w, 'cup', w.H * 0.12, 1 + hard));
-    if (kind === 3) return { obstacles: [slider(w, 'saucer', w.H * 0.15, 1.1 + hard * 1.4)] };
-    if (kind === 4) return wall(w, w.H * rand(0.3, 0.7), w.R * (4.4 - hard * 1.4));
-    if (kind === 5) return { napkin: true };
-    if (kind === 6) return spilling(w, n, prev, runaway(w, 1 + hard * 0.6, prev));
-    return { rails: true, obstacles: [cup(w, w.W / 2, w.H * rand(0.4, 0.6), w.H * (0.15 + hard * 0.05))] };
+    const kind = (stage - 1) % TABLES.length, round = Math.floor((stage - 1) / TABLES.length), hard = Math.min(1, stage / 14);
+    const mat = round || SMALL.includes(kind) ? smallMat(0.3 + hard * 0.6) : undefined;
+    return { mat, ...TABLES[kind](w, { hard, n, to, prev, mat, round }) };
   },
 };

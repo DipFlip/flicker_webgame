@@ -170,10 +170,10 @@ export function drawObstacle(g, o, pop = 1, x = o.x, y = o.y) {
   g.restore();
 }
 
-export function drawNapkin(g, x, w, h, pop) {
+export function drawNapkin(g, x, w, h, alpha) {
   const y = h * 0.02, hh = h * 0.96;
   g.save();
-  g.globalAlpha = Math.min(1, pop);
+  g.globalAlpha = alpha;
   g.fillStyle = '#17393b40'; g.fillRect(x + 3, y + 5, w, hh);
   g.fillStyle = '#fbf6ec'; g.fillRect(x, y, w, hh);
   g.strokeStyle = '#d5473d'; g.lineWidth = 3; g.strokeRect(x + 9, y + 9, w - 18, hh - 18);
