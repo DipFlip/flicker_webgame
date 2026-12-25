@@ -34,11 +34,10 @@ slub = noise(N, N, 9, (.12, 1)), noise(N, N, 9, (1, .12)) # threads are never eq
 over = np.sin(x * math.pi / 4) * np.sin(y * math.pi / 4) > 0
 weave = np.where(over, np.abs(np.sin(x * math.pi / 4)) * (1 + .5 * slub[0]), np.abs(np.sin(y * math.pi / 4)) * (1 + .5 * slub[1]))
 save('cloth', (weave - weave.mean()) * 30 + slub[0] * 5 + slub[1] * 5 + noise(N, N, 60) * 3)
-fibre = noise(N, N, 14, (1, .16)) + noise(N, N, 14, (.16, 1))
-save('paper', lit(noise(N, N, 6) + noise(N, N, 14) * .5, 9) + np.maximum(0, fibre - .9) * -13 + noise(N, N, 90) * 3)
+save('paper', lit(noise(N, N, 6) + noise(N, N, 14) * .5, 9) + noise(N, N, 90) * 3)
 pores = np.maximum(0, noise(N, N, 10, (6, .35)) - .55)
 save('wood', pores * -46 + noise(N, N, 16, (9, .4)) * 9 + 3)
-save('grit', noise(N, N, 3) * 8 + np.maximum(0, noise(N, N, 5) - .95) * -26 + noise(N, N, 120) * 3)
+save('grit', noise(N, N, 3) * 8 + noise(N, N, 120) * 3)
 
 # ---- big, stretched over the whole table
 W, H = 1200, 560; y, x = np.mgrid[:H, :W]
@@ -55,12 +54,8 @@ def scratches(d):
         if len(p) > 1: d.line(p, fill=int(rs.uniform(40, 200)), width=int(rs.choice([1, 2, 2, 3])))
 
 
-def rings(d): # where wet cups stood
-    for cx, cy, r in ((.36, .72, 78), (.63, .27, 70), (.585, .36, 72)): cx, cy = cx * W * 2, cy * H * 2; d.ellipse((cx - r * 2, cy - r * 2, cx + r * 2, cy + r * 2), outline=255, width=9)
-
-
 rub = np.maximum(0, noise(H, W, 260) - .1)
-save('scuffs', lines(W, H, scratches) * 34 * (.35 + rub) + rub * noise(H, W, 7, (3, .7)) * 9 - lines(W, H, rings, 1.2) * np.maximum(0, .5 + noise(H, W, 130)) * 7 + noise(H, W, 170) * 5)
+save('scuffs', lines(W, H, scratches) * 34 * (.35 + rub) + rub * noise(H, W, 7, (3, .7)) * 9 + noise(H, W, 170) * 5)
 
 # ---- cards: corners rubbed bare, a crease, smudges
 W, H = 480, 720; y, x = np.mgrid[:H, :W]; e = np.minimum(np.minimum(x, W - 1 - x), np.minimum(y, H - 1 - y)); c = np.hypot(np.minimum(x, W - 1 - x), np.minimum(y, H - 1 - y))

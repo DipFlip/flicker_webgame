@@ -23,6 +23,7 @@ const UNITS = { things: 1600, bars: 440, rail: 440, napkin: 320, card: 240, 'car
 for (const id of COINS) UNITS[`coin-${id}`] = 720;
 const WEAR = { hard: ['grit', 'scuffs'], wood: ['wood', 'scuffs'], cloth: ['cloth', 'folds'], card: ['paper', 'card'] }; // fine grain, and bigger marks
 for (const name of new Set(Object.values(WEAR).flat())) UNITS[`wear-${name}`] = 1;
+const WORN = 0.35; // how much of it shows. Keep it faint
 const pics = {};
 if (typeof Image !== 'undefined') for (const name in UNITS) pics[name] = Object.assign(new Image(), { src: `img/play-${name}.webp` });
 
@@ -41,6 +42,7 @@ function wearDown(g, feel, w, h) {
   if (!there(grain) || !there(marks)) return;
   g.save();
   g.globalCompositeOperation = 'hard-light';
+  g.globalAlpha = WORN;
   g.drawImage(pics[marks], 0, 0, w, h);
   const p = g.createPattern(pics[grain], 'repeat');
   p.setTransform(new DOMMatrix().scale(0.5));
