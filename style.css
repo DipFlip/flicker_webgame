@@ -62,6 +62,9 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 [data-view="home"] #home { display: grid; }
 [data-view="tests"] #tests, [data-view="skins"] #skins { display: block; }
 #home { gap: 10px; text-align: center; padding: 14px 20px 8px; }
+@media (orientation: portrait) {
+  #home { align-content: start; border-radius: 0; box-shadow: 0 -8px 24px #0008; padding: 18px max(20px, 50% - 210px) env(safe-area-inset-bottom); }
+}
 #home h1 { font: 400 52px/1 Shrikhand, serif; color: var(--red); }
 #best { font-size: 24px; line-height: 1; }
 #best:empty { display: none; }

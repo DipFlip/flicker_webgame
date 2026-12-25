@@ -119,14 +119,15 @@ function layout() {
   if (screen === 'menu') {
     // The demo is a small game of its own, shown on a table in a room.
     box = { x: 0, y: 0, w: 620, h: 230 };
-    const cardW = Math.min(wide ? 270 : 380, w - 32), cardH = 290;
+    const cardW = 270, cardH = 290;
     if (wide) {
       const left = w - Math.max(20, side) - cardW;
-      Object.assign(home, { left: `${left}px`, top: `${Math.max(8, (h - cardH) / 2)}px`, width: `${cardW}px` });
+      Object.assign(home, { left: `${left}px`, top: `${Math.max(8, (h - cardH) / 2)}px`, width: `${cardW}px`, bottom: 'auto' });
       diner = new Room({ w, h, dpr, cx: left * 0.5, cy: h * 0.65, k: Math.min(left / 780, h / 500) });
     } else {
-      const top = h - cardH - Math.max(16, s.Bottom);
-      Object.assign(home, { left: `${(w - cardW) / 2}px`, top: `${top}px`, width: `${cardW}px` });
+      // Upright, the card fills the bottom of the screen from side to side, and the arms end behind it.
+      const top = h - cardH - s.Bottom;
+      Object.assign(home, { left: 0, top: `${top}px`, width: '100%', bottom: 0 });
       diner = new Room({ w, h, dpr, cx: w * 0.5, cy: top * 0.62, k: Math.min(w / 690, top / 560) });
     }
   } else {
