@@ -149,6 +149,43 @@ test('holding still and lifting leaves the coin where it is', () => {
   assert.equal(c.state, 'idle');
 });
 
+test('a finger that missed the coin cannot push it', () => {
+  for (const moving of [false, true]) {
+    const w = new World(794, 366), c = w.addCoin('L'), x = c.x, y = c.y;
+    w.fingerDown(1, x, y - 120, 0);
+    if (!moving) w.step(0.05);
+    for (let i = 1; i <= 60; i++) { w.fingerMove(1, x, y - 120 + i * 4, i / 60); w.step(1 / 60); }
+    assert.deepEqual([c.x, c.y, c.state], [x, y, 'idle']);
+  }
+});
+
+test('a tap just ahead of the coin knocks it back, a finger lying in wait does not', () => {
+  for (const [wait, back] of [[0, true], [0.5, false]]) {
+    const w = new World(794, 366), c = w.addCoin('L');
+    w.fingerDown(1, 700, 183, 0);
+    for (let t = 0; t < wait; t += 1 / 60) w.step(1 / 60);
+    c.x = 640;
+    w.launch(c, 600, 0, 'L');
+    for (let i = 0; i < 6; i++) w.step(1 / 60);
+    assert.equal(c.vx < 0, back);
+  }
+});
+
+test('salt and pepper stand about, with a straight way past them', () => {
+  const w = new World(794, 366);
+  let stacked = 0;
+  for (let i = 0; i < 2000; i++) {
+    const { obstacles: [a, b] } = RALLY.scene(w, 3 + (i % 3), 'R');
+    if (Math.abs(a.x - b.x) < w.R) stacked++;
+    for (const o of [a, b]) assert.ok(Math.abs(o.y - w.H / 2) > o.r + w.R);
+  }
+  assert.ok(stacked < 700, `${stacked} of 2000 above each other`);
+  for (const [W, H] of Object.values(SCREENS)) { // later rounds, with small mats: there is always room
+    const t = new World(W, H);
+    for (let i = 0; i < 2000; i++) RALLY.scene(t, 3 * 13 + (i % 3), i % 2 ? 'R' : 'L');
+  }
+});
+
 test('the coin cannot be carried across the table', () => {
   const w = new World(790, 290);
   const c = w.addCoin('L');

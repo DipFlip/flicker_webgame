@@ -1,5 +1,6 @@
 // Coins, tables and boards. Looks only: a skin never changes how anything moves.
 // Each one: id, name, need ([stat, amount], or nothing for the first) and paint().
+// `feel` is what a table or board is made of, for the wear laid over it in play (WEAR in art.js).
 // Coins paint around (0,0) with radius R; tables and boards paint a w by h area from (0,0).
 
 const TAU = Math.PI * 2;
@@ -166,7 +167,7 @@ function nightSky(g, w, h) {
   }
 }
 
-// ---- boards. Drawn every frame, so they stay simple.
+// ---- boards
 
 const framed = (paper, line) => (g, w, h) => {
   g.fillStyle = paper; g.fillRect(0, 0, w, h);
@@ -220,21 +221,21 @@ export const SKINS = {
   table: {
     title: 'Tables',
     list: [
-      { id: 'mint', name: 'Diner', paint: laminate },
-      { id: 'gingham', name: 'Gingham', need: ['catches', 60], paint: gingham },
-      { id: 'walnut', name: 'Walnut', need: ['score', 80], paint: walnut },
-      { id: 'terrazzo', name: 'Terrazzo', need: ['stars', 16], paint: terrazzo },
-      { id: 'night', name: 'Night sky', need: ['score', 400], paint: nightSky },
+      { id: 'mint', name: 'Diner', feel: 'hard', paint: laminate },
+      { id: 'gingham', name: 'Gingham', feel: 'cloth', need: ['catches', 60], paint: gingham },
+      { id: 'walnut', name: 'Walnut', feel: 'wood', need: ['score', 80], paint: walnut },
+      { id: 'terrazzo', name: 'Terrazzo', feel: 'hard', need: ['stars', 16], paint: terrazzo },
+      { id: 'night', name: 'Night sky', feel: 'cloth', need: ['score', 400], paint: nightSky },
     ],
   },
   board: {
     title: 'Boards',
     list: [
-      { id: 'paper', name: 'Paper', paint: framed('#fffaf0', '#d5473d') },
-      { id: 'ticking', name: 'Stripes', need: ['catches', 15], paint: ticking },
-      { id: 'kraft', name: 'Kraft', need: ['combo', 6], paint: framed('#c9a06b', '#4a2f17') },
-      { id: 'card', name: 'Playing card', need: ['score', 150], paint: playingCard },
-      { id: 'slate', name: 'Slate', need: ['catches', 300], paint: slate },
+      { id: 'paper', name: 'Paper', feel: 'card', paint: framed('#fffaf0', '#d5473d') },
+      { id: 'ticking', name: 'Stripes', feel: 'cloth', need: ['catches', 15], paint: ticking },
+      { id: 'kraft', name: 'Kraft', feel: 'card', need: ['combo', 6], paint: framed('#c9a06b', '#4a2f17') },
+      { id: 'card', name: 'Playing card', feel: 'card', need: ['score', 150], paint: playingCard },
+      { id: 'slate', name: 'Slate', feel: 'hard', need: ['catches', 300], paint: slate },
     ],
   },
 };

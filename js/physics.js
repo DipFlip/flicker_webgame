@@ -6,6 +6,7 @@ import { readSwipe } from './swipe.js';
 const SUBSTEP = 1 / 240;
 const LOOKBACK = 0.07;    // a press is judged against where the coin was up to 70 ms ago (touch lag)
 const FINGER_R = 17;
+const TAP_TIME = 0.25;    // how long a tap that found no coin can still stop one
 const GRAB_SLACK = 22;    // a press this far outside the coin still counts
 export const MAT_GRIP = 2.4; // the paper mat slows an arriving coin this much more than the bare table
 const COFFEE_GRIP = 6;    // a stain stops a gentle pass, but a hard one gets through
@@ -106,7 +107,7 @@ export class World {
   fingerDown(id, x, y, t) {
     const side = this.sideOf(x, this.R * 0.9, y);
     if (!side) { this.emit('nohands', { x, y }); return; }
-    const f = { id, side, x, y, tx: x, ty: y, vx: 0, vy: 0, coin: null, samples: [{ x, y, t }] };
+    const f = { id, side, x, y, tx: x, ty: y, downX: x, downY: y, born: this.time, coin: null, samples: [{ x, y, t }] };
     this.fingers.set(id, f);
 
     let best = null, bestD = this.R + GRAB_SLACK, at = null;
@@ -168,7 +169,7 @@ export class World {
   release(f, now) {
     const c = f.coin;
     f.coin = null;
-    f.spent = true; // the same finger can't also push the coin it just let go of
+    f.spent = true; // the same finger can't also stop the coin it just let go of
     c.held = null;
     c.state = 'idle';
     c.since = this.time;
@@ -369,27 +370,18 @@ export class World {
     this.emit('clink', { coin: c, hit: -vn, kind: o.kind, x: ox + nx * o.r, y: o.y + ny * o.r, obstacle: o });
   }
 
-  // A finger that is down but not on a coin is a soft bumper, or a bat when it moves.
+  // A tap just ahead of the coin knocks it back, once. It works only for a moment and only where the
+  // finger came down, so a finger can't lie in wait or push coins about.
   collideFinger(c, f) {
-    const dx = c.x - f.x, dy = c.y - f.y, d = Math.hypot(dx, dy) || 1, min = FINGER_R + this.R;
-    if (d >= min) return;
-    const nx = dx / d, ny = dy / d;
-    const vn = (c.vx - f.vx) * nx + (c.vy - f.vy) * ny;
+    if (this.time - f.born > TAP_TIME) return;
+    const dx = c.x - f.downX, dy = c.y - f.downY, d = Math.hypot(dx, dy) || 1;
+    if (d >= FINGER_R + this.R) return;
+    const nx = dx / d, ny = dy / d, vn = c.vx * nx + c.vy * ny;
     if (vn >= 0) return;
-    c.x = f.x + nx * min;
-    c.y = f.y + ny * min;
-    let vx = c.vx - 1.25 * vn * nx, vy = c.vy - 1.25 * vn * ny;
-    const v = Math.hypot(vx, vy), cap = Math.min(1, this.maxSpeed / (v || 1));
-    vx *= cap; vy *= cap;
-    const active = f.vx * nx + f.vy * ny > 150;
-    if (active && v > 90) {
-      if (c.from !== f.side || c.state === 'idle') this.launch(c, vx, vy, f.side);
-      else { c.vx = vx; c.vy = vy; }
-    } else {
-      if (c.state === 'slide') this.emit('block', { coin: c, hit: -vn });
-      c.vx = vx; c.vy = vy;
-      if (c.state === 'idle' && v > 0) { c.state = 'slide'; c.from = f.side; }
-    }
+    f.spent = true;
+    c.vx -= 1.25 * vn * nx;
+    c.vy -= 1.25 * vn * ny;
+    this.emit('block', { coin: c, hit: -vn });
   }
 
   collideCoins(a, b) {

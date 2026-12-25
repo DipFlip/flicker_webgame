@@ -11,6 +11,8 @@ const FILES = [
   'img/play-card.webp', 'img/play-card-shadow.webp', 'img/play-floor.webp', 'img/play-table.webp',
   'img/play-coin-shadow.webp', 'img/play-coin-gold.webp', 'img/play-coin-copper.webp', 'img/play-coin-silver.webp',
   'img/play-coin-cap.webp', 'img/play-coin-chip.webp', 'img/play-coin-cookie.webp',
+  'img/play-wear-grit.webp', 'img/play-wear-scuffs.webp', 'img/play-wear-wood.webp', 'img/play-wear-cloth.webp',
+  'img/play-wear-folds.webp', 'img/play-wear-paper.webp', 'img/play-wear-card.webp',
   'img/purse-stage.webp', 'img/purse-shadow.webp', 'img/purse-0.webp', 'img/purse-1.webp', 'img/purse-2.webp',
   'img/room.webp', 'img/things.webp', 'img/hand-L-press.webp', 'img/hand-L-hover.webp',
   'img/hand-R-press.webp', 'img/hand-R-hover.webp', 'img/shadow-L-press.webp', 'img/shadow-L-hover.webp',

@@ -446,7 +446,6 @@ function draw() {
   napkin = Math.max(0, Math.min(1, napkin + (s.napkin ? 0.1 : -0.1)));
   const cover = (world.W - world.matW * 2) * 0.8;
   if (napkin) art.drawNapkin(g, (world.W - cover) / 2, cover, world.H, napkin);
-  for (const f of world.fingers.values()) art.drawFinger(g, f, false);
   const kick = Math.max(0, 1 - (now() - comboAt) / 0.25);
   if (level.rally && match.combo > 1) art.drawCombo(g, world.W, world.H, match.combo, kick);
   if (level.rally && match.score) art.drawScore(g, world.W, world.matW, match.score, kick);

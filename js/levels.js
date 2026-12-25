@@ -9,17 +9,31 @@ function coaster(w, side, y, k) {
 }
 const cup = (w, x, y, r) => ({ kind: 'cup', x, y, r });
 
-// Salt and pepper `gap` apart, somewhere in the middle unless told where.
-function gate(w, gap, x = w.W * rand(0.38, 0.62), at = rand(0, w.H)) {
-  const r = w.R * 0.75, room = Math.min(w.H / 2, gap / 2 + r * 1.6);
-  const y = Math.min(w.H - room, Math.max(room, at));
+const SIZES = { salt: 0.75, pepper: 0.75, cup: 1.2, saucer: 1 };
+const shuffled = (list) => list.map((v) => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map((p) => p[1]);
+
+// Two things with a way through `gap` high between them, somewhere in the middle unless told where.
+// Either can be on top, and one stands up to `lean` further along the table than the other.
+function gate(w, gap, x = w.W * rand(0.4, 0.6), at = rand(0, w.H), pair = ['salt', 'pepper'], lean = 0.2) {
+  const [a, b] = shuffled(pair).map((kind) => ({ kind, r: w.R * SIZES[kind] })), off = (w.W * rand(-lean, lean)) / 2;
+  const top = Math.min(w.H / 2, gap / 2 + a.r * 1.6), low = Math.min(w.H / 2, gap / 2 + b.r * 1.6);
+  const y = Math.min(w.H - low, Math.max(top, at));
   return {
     x, y, gap,
-    obstacles: [
-      { kind: 'salt', x, y: y - gap / 2 - r, r },
-      { kind: 'pepper', x, y: y + gap / 2 + r, r },
-    ],
+    obstacles: [{ ...a, x: x - off, y: y - gap / 2 - a.r }, { ...b, x: x + off, y: y + gap / 2 + b.r }],
   };
+}
+
+// Salt and pepper each somewhere of their own. A straight shot always fits past them, but not by much.
+function strewn(w, to, mat, gap) {
+  const line = (x) => (mat ? lane(w, to, mat, x) : w.H / 2), r = w.R * SIZES.salt, spots = [];
+  for (let tries = 0; spots.length < 2; tries++) {
+    const x = w.W * rand(0.35, 0.65), y = rand(r * 1.3, w.H - r * 1.3), clear = Math.abs(y - line(x)) - r;
+    if (clear < gap / 2 || (tries < 60 && clear > gap)) continue;
+    if (spots.some((p) => Math.hypot(p.x - x, p.y - y) < gap + r * 2)) { if (tries > 200) spots.pop(); continue; }
+    spots.push({ x, y });
+  }
+  return { obstacles: spots.map((p, i) => ({ kind: i ? 'pepper' : 'salt', ...p, r })) };
 }
 const throughGate = (c, w, s) =>
   (c.crossY === null || Math.abs(c.crossY - s.gate.y) > s.gate.gap / 2 ? 'Around the shakers' : null);
@@ -57,9 +71,10 @@ function lane(w, to, mat, x) {
 // Two gaps along the table that a straight shot fits through.
 function twoGaps(w, to, mat, gap, row) {
   const ends = [w.H * rand(0.3, 0.7), w.H * rand(0.3, 0.7)], xs = [w.W * 0.37, w.W * 0.63];
+  const kinds = shuffled(Object.keys(SIZES));
   const rows = xs.map((x, i) => {
     const y = mat ? lane(w, to, mat, x) : ends[i];
-    return row === wall ? wall(w, y, gap, x) : gate(w, gap, x, y);
+    return row === wall ? wall(w, y, gap, x) : gate(w, gap, x, y, kinds.slice(i * 2, i * 2 + 2), 0.1);
   });
   return { obstacles: rows.flatMap((r) => r.obstacles) };
 }
@@ -258,7 +273,7 @@ export const LEVELS = [
 // The first round of tables mixes small mats in with some of them, later rounds with all of them.
 const STAGE = 3;
 const TABLES = [
-  (w, { hard, to, mat }) => gate(w, w.R * (rand(3.8, 5.4) - hard), ...(mat ? [w.W / 2, lane(w, to, mat, w.W / 2)] : [])),
+  (w, { hard, to, mat }) => strewn(w, to, mat, w.R * (rand(2.8, 3.6) - hard * 0.5)),
   () => ({}),
   (w, { hard, prev }) => bank(w, 0.42 - hard * 0.04, 0.48 - hard * 0.12, prev),
   (w, { hard, n, prev }) => spilling(w, n, prev, [slider(w, 'cup', w.H * 0.12, 1 + hard)]),

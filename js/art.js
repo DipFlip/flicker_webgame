@@ -21,6 +21,8 @@ const circle = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, TAU); };
 const COINS = ['gold', 'copper', 'silver', 'cap', 'chip', 'cookie'];
 const UNITS = { things: 1600, bars: 440, rail: 440, napkin: 320, card: 240, 'card-shadow': 240, floor: 400, table: 860, 'coin-shadow': 180 };
 for (const id of COINS) UNITS[`coin-${id}`] = 720;
+const WEAR = { hard: ['grit', 'scuffs'], wood: ['wood', 'scuffs'], cloth: ['cloth', 'folds'], card: ['paper', 'card'] }; // fine grain, and bigger marks
+for (const name of new Set(Object.values(WEAR).flat())) UNITS[`wear-${name}`] = 1;
 const pics = {};
 if (typeof Image !== 'undefined') for (const name in UNITS) pics[name] = Object.assign(new Image(), { src: `img/play-${name}.webp` });
 
@@ -31,6 +33,19 @@ export const ready = Promise.all(Object.values(pics).map((p) => p.decode().catch
 function piece(g, name, x, y, w, h, dx, dy, dw, dh) {
   const k = pics[name].naturalWidth / UNITS[name];
   g.drawImage(pics[name], x * k, y * k, w * k, h * k, dx, dy, dw, dh);
+}
+
+// Lays the wear of what it's made of over a freshly painted table or board. Middle grey in these leaves the paint as it is.
+function wearDown(g, feel, w, h) {
+  const [grain, marks] = WEAR[feel].map((n) => `wear-${n}`);
+  if (!there(grain) || !there(marks)) return;
+  g.save();
+  g.globalCompositeOperation = 'hard-light';
+  g.drawImage(pics[marks], 0, 0, w, h);
+  const p = g.createPattern(pics[grain], 'repeat');
+  p.setTransform(new DOMMatrix().scale(0.5));
+  g.fillStyle = p; g.fillRect(0, 0, w, h);
+  g.restore();
 }
 
 // Stretches a framed picture around a rectangle without stretching its corners. `edge` is where the frame's inside
@@ -62,7 +77,7 @@ export function drawRoom(vw, vh, dpr, box, table) {
 
     g.save();
     g.beginPath(); g.roundRect(x, y, w, h, 12); g.clip();
-    g.save(); g.translate(x, y); table.paint(g, w, h); g.restore();
+    g.save(); g.translate(x, y); table.paint(g, w, h); wearDown(g, table.feel, w, h); g.restore();
     // a lamp hangs over the middle
     const lamp = g.createRadialGradient(x + w * 0.46, y + h * 0.4, 0, x + w * 0.5, y + h * 0.5, w * 0.62);
     lamp.addColorStop(0, '#ffe2b04a'); lamp.addColorStop(0.45, '#ffe2b01a'); lamp.addColorStop(0.7, '#20102000'); lamp.addColorStop(1, '#1a0c2a70');
@@ -85,12 +100,14 @@ export function drawRails(g, w, h, alpha) {
 
 // A board is its skin printed on a sheet of card. It is put together once for each size and skin.
 const boards = new Map();
+ready.then(() => boards.clear());
 function makeBoard(w, h, board, scale) {
   const key = `${board.id} ${Math.round(w)} ${Math.round(h)} ${scale} ${there('card')}`;
   if (!boards.has(key)) {
     if (boards.size > 11) boards.clear();
     boards.set(key, bitmap(w, h, scale, (g) => {
       board.paint(g, w, h);
+      wearDown(g, board.feel, w, h);
       if (!there('card')) return;
       g.imageSmoothingQuality = 'high';
       for (const how of ['multiply', 'destination-in']) {
@@ -184,14 +201,6 @@ export function drawNapkin(g, x, w, h, alpha) {
   if (there('napkin')) g.drawImage(pics.napkin, x - 20 * kx, y - 20 * ky, 320 * kx, 390 * ky);
   else { g.fillStyle = '#fbf6ec'; g.fillRect(x, y, w, hh); }
   g.globalAlpha = 1;
-}
-
-export function drawFinger(g, f, ghost) {
-  g.strokeStyle = ghost ? '#17393bcc' : '#17393b66';
-  g.lineWidth = 3;
-  circle(g, f.x, f.y, ghost ? 22 : 40);
-  if (ghost) { g.fillStyle = '#ffffff80'; g.fill(); }
-  g.stroke();
 }
 
 // Small, at the bottom of the table between the mats. `kick` is 1 just after a catch, then 0.
