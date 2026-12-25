@@ -741,7 +741,7 @@ def build_icon(part):
         for j in range(-4, 9): box(i * q + .12, i * q + q - .12, (j * q + .12) * k, (j * q + q - .12) * k, -4, 0, cream if (i + j) % 2 else red, g, .35)
     box(-300, 400, -300, 400, -6, -.5, mat('grout', '#8a2a22', .9), g)
     if part != 'floor':
-        build_coin('gold'); group_at('coin', 58, 42 * k, 31 / 22); e = GROUP['coin'][0].parent; e.location.z = .1; e.rotation_euler = (-.36, .1, .06)
+        build_coin('gold'); group_at('coin', 58, 42 * k, 31 / 22); e = GROUP['coin'][0].parent; e.rotation_euler = (0, 0, .06)
         if part == 'shadow': hide('coin', visible_camera=False)
         else: hide(g, visible_camera=False)
     return 100, h
@@ -869,6 +869,7 @@ if kind.startswith('play') or kind == 'reward' or kind == 'icon': # play:things,
         o = rounded(30, 830, 30, 400, 16); slab(o, [(0, -20), (8, -18), (9, -8), (9, -3), (8, .2), (5.5, 1.6), (2.6, 1.8), (.6, 1), (0, 0)], steel, 'play', 'edge'); slab(o, [(-.2, -1), (-.2, .15)], mat('top', (.8, .8, .8), .9), 'play', 'top'); size = 860, 430
     else: size = {'things': build_play, 'bars': build_bars, 'napkin': build_napkin, 'card': build_card, 'floor': build_floor, 'rail': build_rail}[arg]()
     from_above(*size)
+    if kind == 'icon': light('AREA', (26, -8, 130), 4.2, (1, .84, .62), 1.1, (52, 48, 0)) # a lamp close by, for a sheen across the flat coin
     if arg == 'table': light('SPOT', (430, 150, 420), 260, (1, .82, .6), .5, (430, 215, 0), spot_size=2, spot_blend=1); bg.inputs[1].default_value = .5
     if kind == 'playshadow':
         hide('play', visible_camera=False); box(-900, 2400, -900, 1800, -3, 0, mat('catch', (.8, .8, .8), .9), 'catch'); hide('catch', is_shadow_catcher=True)
