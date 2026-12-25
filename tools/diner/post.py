@@ -43,6 +43,12 @@ for n in '012': Image.open(f'{OUT}purse-{n}.png').crop(BOX).save(f'{IMG}purse-{n
 a = np.asarray(Image.open(OUT + 'purse-shadow.png').getchannel('A').crop([v // 2 for v in BOX])).astype(float); base = np.percentile(a, 40)
 a = np.clip((a - base - 6) / (255 - base) * 255, 0, 255) * np.asarray(fade(a.shape[::-1], 20)) / 255
 s = Image.new('RGBA', a.shape[::-1], (6, 14, 14, 0)); s.putalpha(Image.fromarray(a.astype('uint8'))); s.save(IMG + 'purse-shadow.webp', quality=80, method=6)
+def rich(im, gamma=1.35, gain=1.17, color=1.12): # more contrast and color, for small things
+    a = im.getchannel('A'); im = ImageEnhance.Color(im.convert('RGB').point([min(255, round(255 * (v / 255) ** gamma * gain)) for v in range(256)] * 3)).enhance(color); im.putalpha(a); return im
+
+
+for f in glob.glob(OUT + 'reward-*.png'): rich(Image.open(f)).save(IMG + os.path.basename(f)[:-3] + 'webp', quality=86, method=6)
+
 # the game itself, seen from above: straightened up, with each thing's shadow under it
 def play(name, shadow, cells=(1, 1), cut=None, quality=88):
     im = Image.open(f'{OUT}play-{name}.png'); tall = lambda i, w: i.resize((w, round(i.height * w / i.width / .9659258)), Image.LANCZOS); im = tall(im, im.width)
@@ -54,8 +60,7 @@ def play(name, shadow, cells=(1, 1), cut=None, quality=88):
         if shadow == 'apart': s.save(f'{IMG}play-{name}-shadow.webp', quality=80, method=6)
         else: im = Image.alpha_composite(s, im)
     if cut: im = cut(im)
-    if name[:4] in ('thin', 'bars', 'napk', 'coin'): # more contrast and color, as they are small and on bright tables
-        a = im.getchannel('A'); im = ImageEnhance.Color(im.convert('RGB').point([min(255, round(255 * (v / 255) ** 1.35 * 1.17)) for v in range(256)] * 3)).enhance(1.12); im.putalpha(a)
+    if name[:4] in ('thin', 'bars', 'napk', 'coin'): im = rich(im)
     im.save(f'{IMG}play-{name}.webp', quality=quality, method=6)
 
 

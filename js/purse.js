@@ -2,6 +2,7 @@
 // The purse and the table are pictures rendered in 3D (see tools/diner/), all taken from the same spot.
 
 import { play } from './audio.js';
+import { reward } from './art.js';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -20,7 +21,7 @@ const stage = load('purse-stage'), shadow = load('purse-shadow'), poses = [0, 1,
 
 let stop = null;
 
-// found: [{kind, skin}]; tools: wear(kind, skin), wearing(kind, skin), picture(ctx, kind, skin)
+// found: [{kind, skin}]; tools: wear(kind, skin), wearing(kind, skin)
 export function openPurse(found, tools) {
   stop?.();
   const box = $('gift'), canvas = $('purse'), g = canvas.getContext('2d'), buttons = $('gift-buttons');
@@ -39,15 +40,7 @@ export function openPurse(found, tools) {
   const top = wide ? Math.max(14, (h - ph - 160) / 2) : h * 0.08;
   const spot = (i) => room.x + (i - (n - 1) / 2) * (pw + 16);
 
-  const pictures = found.map(({ kind, skin }) => {
-    if (kind === 'coin') return load(`coin-${skin.id}`);
-    const c = document.createElement('canvas');
-    c.width = 336; c.height = 240;
-    const p = c.getContext('2d');
-    p.scale(4, 4);
-    tools.picture(p, kind, skin);
-    return c;
-  });
+  const pictures = found.map(({ kind, skin }) => reward(kind, skin.id));
   const glitter = Array.from({ length: 24 }, () => ({ a: Math.random() * TAU, d: 0.5 + Math.random() * 0.6, at: Math.random(), s: 5 + Math.random() * 11 }));
   const start = performance.now();
   let opened = 0, frame = 0, rattled = -1;
@@ -149,14 +142,13 @@ export function openPurse(found, tools) {
       const u = (o - 0.17 - i * 0.12) / 0.7;
       if (!opened || u <= 0) return;
       const fly = smooth(u * 1.5), rise = spring(u), size = 0.25 + 0.75 * fly;
-      const coin = c instanceof Image, cw = coin ? ph * 1.45 : pw, ch = coin ? cw * 0.9 : ph;
-      if (coin && !shown(c)) return;
+      if (!shown(c)) return;
       g.save();
       g.translate(mouth.x + (spot(i) - mouth.x) * fly, mouth.y + (top + ph / 2 - mouth.y) * rise);
       g.rotate((1 - fly) * (i % 2 ? 2 : -2));
       g.scale(size, size);
       g.shadowColor = '#000b'; g.shadowBlur = 18 * dpr; g.shadowOffsetY = 7 * dpr;
-      g.drawImage(c, -cw / 2, -ch / 2, cw, ch);
+      g.drawImage(c, -pw * 0.55, -ph * 0.55, pw * 1.1, ph * 1.1);
       g.restore();
     });
     if (!opened) {

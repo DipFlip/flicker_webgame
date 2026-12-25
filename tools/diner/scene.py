@@ -1,6 +1,6 @@
 """Builds the diner in Blender and renders the layers the game puts together.
 usage: scene.py <layer> <out.png> <pixels per unit> <samples>
-layers: all, room, things, hand:L-press, shadow:L-press (L or R, press or hover), coin:<skin>, icon,
+layers: all, room, things, hand:L-press, shadow:L-press (L or R, press or hover), coin:<skin>, icon, icon:<1 to 4>, reward:<coin-gold, table-mint, board-paper and so on>,
         stage (behind the purse), purse:<0 shut to 1 open>, purseshadow:<same>,
         play:<things, bars, rail, napkin, card, floor, table or coin-gold and so on>, playshadow:<same> for the game itself
 ZOOM=x,y,z,reach looks closely at one spot of the table.
@@ -444,21 +444,56 @@ def build_hand(side, pressed):
 
 
 # ---- coins: faces painted by the game itself
+def lin(c): return [((v / 255 + .055) / 1.055) ** 2.4 for v in (int(c[i:i + 2], 16) for i in (1, 3, 5))]
+
+
+def build_cookie(R):
+    """Lumpy, cracked and browned at the edge, with chunks of chocolate sticking out."""
+    rs = random.Random(12); n, m = 260, 96; v, f, vc = [], [], []; gold, brown, pale = (np.array(lin(c)) for c in ('#c98b45', '#7f431a', '#e2b274'))
+    def top(x, y, t): # height without the fine crumbs
+        return 6.4 * max(0, 1 - t ** 6) ** .5 * (.8 + .2 * (1 - t * t)) + .75 * noise.noise((x * .16, y * .16, 3)) * min(1, (1 - t) * 6)
+    for j in range(m + 1):
+        t = (j / m) ** .8
+        for i in range(n):
+            a = 6.28318 * i / n; e = R * (.965 + .05 * noise.noise((math.cos(a) * 1.7, math.sin(a) * 1.7, 8)) + .012 * noise.noise((math.cos(a) * 7, math.sin(a) * 7, 2))); x, y = e * t * math.cos(a), e * t * math.sin(a)
+            crack = math.exp(-(noise.noise((x * .13 + 5, y * .13, 1)) / .035) ** 2) * max(0, noise.noise((x * .08, y * .08, 9)) + .25) * min(1, (1 - t) * 5) * 2
+            crumb = noise.noise((x * .9, y * .9, 5)) * .22 + noise.noise((x * 2.1, y * 2.1, 6)) * .12
+            v.append(P(x, y, top(x, y, t) - crack * .9 + crumb * min(1, (1 - t) * 12)))
+            k = min(1, max(0, t ** 7 + noise.noise((x * .2, y * .2, 7)) * .3)); c = gold * (1 - k) + brown * k; q = min(1, max(0, crumb * 1.6 + .1)); c = c * (1 - q) + pale * q; c = c * (1 - min(.55, crack * .6)); vc.append((*c, 1))
+    for j in range(m):
+        for i in range(n): k = (i + 1) % n; f.append((j * n + i, (j + 1) * n + i, (j + 1) * n + k, j * n + k))
+    o = add('cookie', mesh_of(v, f), mat('dough', rough=.82, vcol=True, sss=.12, sssr=(1, .5, .2), sssc=.03), 'coin')
+    o.data.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT').data.foreach_set('color', np.array(vc, 'f').ravel())
+    choc = mat('choc', '#3a1a0c', .38, coat=.12, bump=(40, .12, 3)); spots = []
+    while len(spots) < 13:
+        q, a = R * .8 * rs.random() ** .5, rs.uniform(0, 6.28); x, y, z = q * math.cos(a), q * math.sin(a), rs.uniform(1.7, 3.5) * R / 22
+        if any(math.hypot(x - b, y - c) < (z + d) * 1.25 for b, c, d in spots): continue
+        spots.append((x, y, z)); bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=4, radius=z / 100)
+        for w in bm.verts:
+            u = w.co.normalized(); w.co *= .9 + .28 * noise.noise(u * 1.3 + Vector((x, y, 0))) + .08 * noise.noise(u * 3.5 + Vector((y, x, 4))); w.co.z *= .72
+        me = bpy.data.meshes.new('chunk'); bm.to_mesh(me); bm.free(); o = add('chunk', me, choc, 'coin'); o.data.transform(Matrix.Translation(P(x, y, top(x, y, q / R) + z * .12)))
+
+
 def build_coin(name, R=22):
+    if name == 'cookie': build_cookie(R); return
     metal = {'gold': 1, 'copper': 1, 'silver': 1, 'cap': .35}.get(name, 0)
-    m = mat('coin', rough=.26 if metal == 1 else .3 if metal else .5, metal=metal, image=f'coin-{name}.png', coat=.0 if metal == 1 else .3)
+    m = mat('coin', rough=.26 if metal == 1 else .3 if metal else .42, metal=metal, image=f'coin-{name}.png', coat=.0 if metal == 1 else .3)
     n, l = m.node_tree.nodes, m.node_tree.links; t = next(x for x in n if x.type == 'TEX_IMAGE'); b = next(x for x in n if x.type == 'BSDF_PRINCIPLED')
     if metal == 1: # paint is darker than polished metal
         g = n.new('ShaderNodeGamma'); g.inputs[1].default_value = .8; l.new(t.outputs['Color'], g.inputs[0]); l.new(g.outputs[0], b.inputs['Base Color'])
     q = n.new('ShaderNodeBump'); q.inputs['Strength'].default_value = .5; q.inputs['Distance'].default_value = .012; l.new(t.outputs['Color'], q.inputs['Height']); l.new(q.outputs['Normal'], b.inputs['Normal'])
-    h = 6.5 if name in ('chip', 'cookie', 'cap') else 4.6
-    o = lathe(0, 0, [(0, .2), (R - .8, .2), (R, 1), (R, h - .9), (R - .3, h - .3), (R - .9, h), (R * .5, h), (0, h)] if name != 'cookie' else curve([(0, .2), (R - 2, .2), (R, 2.4), (R - 1.6, 5), (R * .6, 7), (0, 7.4)]), m, 'coin', n=160)
-    me = o.data; lay = me.uv_layers.new(name='uv')
-    for lp in me.loops: v = me.vertices[lp.vertex_index].co; lay.data[lp.index].uv = (.5 + v.x * 100 / R * .485, .5 + v.y * 100 / R * .485)
-    if name == 'cap':
+    flat = [(0, .2), (R - .8, .2), (R, 1), (R, 3.7), (R - .3, 4.3), (R - .9, 4.6), (R * .5, 4.6), (0, 4.6)]
+    chip = [(0, .2), (R - 1, .2), (R - .3, .5), (R, 1.2), (R, 5.4), (R - .3, 6.1), (R - 1, 6.5), (R * .71, 6.5), (R * .7, 6.1), (R * .685, 5.7), (R * .67, 5.9), (R * .66, 6.2), (0, 6.2)]
+    cap = curve([(R * .965, .3), (R * .985, .9), (R * .95, 2.8), (R * .89, 5.2), (R * .83, 6.7), (R * .75, 7.3), (R * .6, 7.4), (0, 7.4)], 8)
+    o = lathe(0, 0, {'chip': chip, 'cap': cap}.get(name, flat), m, 'coin', n=336 if name == 'cap' else 160)
+    me = o.data; lay = me.uv_layers.new(name='uv'); reach = .485 if metal == 1 else .476
+    for lp in me.loops: v = me.vertices[lp.vertex_index].co; lay.data[lp.index].uv = (.5 + v.x * 100 / R * reach, .5 + v.y * 100 / R * reach)
+    if name == 'cap': # pressed into folds that get deeper towards the rim
         for v in me.vertices:
-            r = math.hypot(v.co.x, v.co.y)
-            if r > R * .0095: a = math.atan2(v.co.y, v.co.x); f = 1 + .035 * math.cos(21 * a); v.co.x *= f; v.co.y *= f
+            k = max(0, min(1, (math.hypot(v.co.x, v.co.y) * 100 / R - .78) / .2)); f = 1 + .055 * k * k * math.cos(21 * math.atan2(v.co.y, v.co.x)); v.co.x *= f; v.co.y *= f
+    if name == 'chip': # clay is a little rough and never quite even
+        t = n.new('ShaderNodeTexNoise'); t.inputs['Scale'].default_value = 60; t.inputs['Detail'].default_value = 6; c = n.new('ShaderNodeTexCoord'); l.new(c.outputs['Object'], t.inputs['Vector'])
+        w = n.new('ShaderNodeBump'); w.inputs['Strength'].default_value = .16; w.inputs['Distance'].default_value = .01; l.new(t.outputs[0], w.inputs['Height']); l.new(q.outputs['Normal'], w.inputs['Normal']); l.new(w.outputs['Normal'], b.inputs['Normal'])
 
 
 # ---- the purse that new skins come out of. opened: 0 shut, 1 wide open
@@ -656,6 +691,83 @@ def build_napkin():
     return 320, 390
 
 
+def build_reward(what):
+    """One of each skin as a small thing of its own, for the purse and the skins page."""
+    global TILT
+    kind, name = what.split('-'); g = 'play'
+    if kind == 'coin':
+        TILT = .62; build_coin(name); GROUP['c'] = GROUP.pop('coin'); group_at('c', 84, 76, 56 / 22, .1); GROUP[g] = GROUP.pop('c')
+    elif kind == 'table':
+        TILT = .95; n, m, R = 360, 70, 58; cloth = name in ('gingham', 'night'); v, f, uv = [], [], []; long = 34 if cloth else 0
+        for j in range(m + 1):
+            s = (R + long) * j / m
+            for i in range(n):
+                a = 6.28318 * i / n; over = max(0, s - R); k = over / 34; fold = math.cos(a * 9 + 1.2 * math.sin(a * 2)) * .5 + .5
+                q = min(s, R) + (1.5 + k * 9 * fold if over else 0) * min(1, over / 5); z = 20 - max(0, over - 1) * (.97 - .12 * k * fold) + (.5 * noise.noise((s * .05 * math.cos(a), s * .05 * math.sin(a), 2)) if cloth else 0)
+                v.append(P(q * math.cos(a), q * math.sin(a), z)); uv.append((.5 + s * math.cos(a) / 190, .5 - s * math.sin(a) / 190))
+        for j in range(m):
+            for i in range(n): k = (i + 1) % n; f.append((j * n + i, (j + 1) * n + i, (j + 1) * n + k, j * n + k))
+        me = mesh_of(v, f); lay = me.uv_layers.new(name='uv')
+        for lp in me.loops: lay.data[lp.index].uv = uv[lp.vertex_index]
+        o = add('top', me, mat('top', rough=.85 if cloth else .3, coat=0 if cloth else .25, image=f'table-{name}.png', bump=(150, .12, 2) if cloth else None), g)
+        if cloth: q = o.modifiers.new('s', 'SOLIDIFY'); q.thickness = .012; q.offset = -1
+        else: lathe(0, 0, curve([(R - 1, 9), (R + 1.5, 9.4), (R + 2.6, 11), (R + 1.8, 12.6), (R + 2.8, 14.4), (R + 1.8, 16.2), (R + 2.8, 18), (R + 1.8, 20), (R - .2, 20.4), (R - 1, 19.6)]), chrome, g, n=200)
+        lathe(0, 0, curve([(0, -44), (24, -44), (25, -42), (20, -39), (7, -35), (4.5, -30), (4.5, 5), (8, 10), (0, 10)]), chrome, g)
+        group_at(g, 84, 108 if cloth else 112, .98 if cloth else 1.04)
+    else:
+        TILT = .6; w, h, nx, ny = 72, 101, 60, 84; v, f, uv = [], [], []; stone = name == 'slate'
+        for j in range(ny + 1):
+            for i in range(nx + 1):
+                a, b = i / nx * 2 - 1, j / ny * 2 - 1; c = .1; dx, dy = max(0, abs(a) * w / 2 - w / 2 + 6), max(0, abs(b) * h / 2 - h / 2 + 6); d = math.hypot(dx, dy); k = max(dx, dy) / d if d else 1
+                x = math.copysign(min(abs(a) * w / 2, w / 2 - 6) + dx * k, a); y = math.copysign(min(abs(b) * h / 2, h / 2 - 6) + dy * k, b)
+                z = 0 if stone else 5 * a * a + 7 * max(0, a * b) ** 2 + (1.6 * math.sin(b * 5 + a) if name == 'ticking' else 0)
+                v.append(P(x, y, z + 4)); uv.append((x / w + .5, .5 - y / h))
+        for j in range(ny):
+            for i in range(nx): k = j * (nx + 1) + i; f.append((k, k + nx + 1, k + nx + 2, k + 1))
+        me = mesh_of(v, f); lay = me.uv_layers.new(name='uv')
+        for lp in me.loops: lay.data[lp.index].uv = uv[lp.vertex_index]
+        o = add('board', me, mat('board', rough={'card': .3, 'slate': .6}.get(name, .7), coat=.3 if name == 'card' else 0, image=f'board-{name}.png', bump=(90, .1, 3)), g)
+        q = o.modifiers.new('s', 'SOLIDIFY'); q.thickness = .06 if stone else .016; q.offset = -1; q = o.modifiers.new('b', 'BEVEL'); q.width = .008; q.segments = 3
+        group_at(g, 84, 72, 1.16, .28)
+    return 168, 120 / math.cos(TILT)
+
+
+def build_icon(n):
+    """The four suggestions for the app's icon, 100 units across."""
+    global TILT
+    g = 'icon'; h = 100
+    def table(image, k): # a table top with one of the game's designs, k units to a repeat
+        me = mesh_of([P(-300, -300), P(400, -300), P(400, 400), P(-300, 400)], [(3, 2, 1, 0)]); lay = me.uv_layers.new(name='uv')
+        for lp in me.loops: c = me.vertices[lp.vertex_index].co; lay.data[lp.index].uv = (c.x * 100 / k, c.y * 100 / k)
+        add('table', me, mat('table', rough=.4, coat=.25, image=image), g, False)
+    def coin(x, y, z, R, turn=0, lean=(0, 0)):
+        build_coin('gold'); GROUP['c'] = GROUP.pop('coin'); group_at('c', x, y, R / 22, turn); e = GROUP['c'][0].parent; e.location.z = z / 100; e.rotation_mode = 'ZXY'; e.rotation_euler = (lean[0], lean[1], turn); GROUP.pop('c')
+    if n == '1': # two fingers and the coin
+        TILT = .5; h = 100 / math.cos(TILT); table('table-mint.png', 190); coin(50, h * .42, 0, 27, .12)
+        for side, x, a in (('L', 22, -.72), ('R', 78, .72)):
+            build_hand(side, True); e = bpy.data.objects.new('e', None); col.objects.link(e)
+            for o in GROUP.pop('hand'): o.parent = e
+            e.location = P(x, h * .56, 1); e.rotation_euler = (0, 0, a); e.scale = (1.15,) * 3
+    elif n == '2': # tossed over the checkered floor
+        TILT = .75; h = 100 / math.cos(TILT)
+        a, b = mat('ta', '#c4231f', .22, coat=.5), mat('tb', '#f6ecd8', .22, coat=.5)
+        for i in range(-5, 10):
+            for j in range(-6, 12): box(i * 25 + .3, i * 25 + 24.7, j * 25 + .3, j * 25 + 24.7, -4, 0, a if (i + j) % 2 else b, g, .8)
+        box(-300, 400, -300, 400, -6, -2, mat('grout', '#3a1512', .9), g)
+        coin(47, h * .62, 34, 29, .3, (.42, -.34))
+    elif n == '3': # face on, in front of a sunburst
+        TILT = .12; h = 100 / math.cos(TILT); a, b = mat('ra', '#b91d1a', .35, coat=.4), mat('rb', '#f3e2bd', .4, coat=.3); box(-100, 200, -100, 200, -4, 0, a, g)
+        for i in range(12):
+            t, u = i / 12 * 6.28318 + .13, 6.28318 / 48; q = [(50, 50, 0)] + [(50 + 120 * math.cos(t + k * u), 50 + 120 * math.sin(t + k * u), 0) for k in (-1, 1)]
+            add('ray', mesh_of([P(x, y, 0) for x, y, _ in q] + [P(x, y, 2) for x, y, _ in q], [(3, 4, 5), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5)]), b, g, False)
+        coin(50, 50, 14, 36, 0, (-.36, .1))
+    else: # through between salt and pepper
+        TILT = .78; h = 100 / math.cos(TILT); table('table-gingham.png', 150)
+        for x, body, holes in ((21, '#f6f1e6', '#2a2a2c'), (79, '#26262a', '#e9e4d8')): k = 'sh' + holes; play_shaker(k, body, holes); group_at(k, x, h * .36, 1.5); GROUP.pop(k)
+        coin(50, h * .7, 0, 25, .12)
+    return 100, h
+
+
 def from_above(w, h):
     """Looks almost straight down at the table from 0,0 to w,h. The picture is squashed by cos(TILT); post.py undoes that."""
     for o in [o for o in col.objects if o.type == 'LIGHT']: bpy.data.objects.remove(o)
@@ -767,15 +879,17 @@ if kind in ('stage', 'purse', 'purseshadow'): # the purse stands on the same tab
 
 for o in col.objects:
     if o.type == 'MESH' and o.data.materials and o.data.materials[0].name == 'glass': o.visible_shadow = False # let light into the glass
-if kind == 'icon':
+if kind == 'icon' and not arg:
     top = mat('laminate', '#5fc4a8', .55); box(-900, 900, -900, 900, -10, 0, top, 'icon')
     pm = mat('board', '#fff6e4', .6); box(-900, -17, -900, 900, 0, .9, pm, 'icon'); box(-24, -20, -900, 900, .9, 1, mat('trim', '#d23c32', .5), 'icon')
     build_coin('gold', 40); GROUP['coin'][0].location = P(5, 0, 1); GROUP['coin'][0].rotation_euler = (0, 0, TURN); GROUP['coin'][0].scale = (1, 1, 1.7)
     for o in [o for o in col.objects if o.type == 'LIGHT']: bpy.data.objects.remove(o)
     light('AREA', (-160, -160, 260), 70, (1, .9, .76), 1.2, (0, 0, 0)); light('AREA', (260, 120, 160), 22, (.6, .75, 1), 1.6, (0, 0, 0)); light('AREA', (0, -330, 120), 40, (1, .85, .7), 2.4, (0, 0, 0))
     camera((4, 0, 0), (50, 50, 50, 50), 0, 0)
-if kind.startswith('play'): # play:things, play:bars, play:napkin, play:coin-gold, play:table; playshadow:<same>
-    if arg.startswith('coin'):
+if kind.startswith('play') or kind == 'reward' or (kind == 'icon' and arg): # play:things, play:bars, play:napkin, play:coin-gold, play:table; playshadow:<same>
+    if kind == 'reward': size = build_reward(arg)
+    elif kind == 'icon': size = build_icon(arg)
+    elif arg.startswith('coin'):
         for i in range(16):
             build_coin(arg[5:]); GROUP['c'] = GROUP.pop('coin'); group_at('c', i % 4 * 180 + 90, i // 4 * 180 + 90, 75 / 22, -i / 16 * 2 * math.pi); GROUP.setdefault('play', []).extend(GROUP.pop('c'))
         size = 720, 720

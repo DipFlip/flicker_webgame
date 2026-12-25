@@ -91,9 +91,9 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 .rack { display: grid; grid-template-columns: repeat(auto-fill, minmax(102px, 1fr)); gap: 8px; }
 .rack button { padding: 8px 4px 7px; border: 2px solid var(--rule); border-radius: 6px; text-align: center; font-size: 17px; line-height: 1.1; }
 .rack button[aria-pressed="true"] { border-color: var(--red); background: #fffaf0; }
-.rack canvas { display: block; width: 84px; height: 60px; margin: 0 auto 5px; }
+.rack img { display: block; width: 91px; height: 65px; margin: -2px auto 3px; filter: drop-shadow(0 2px 2px #17393b55); }
 .rack button:disabled { cursor: default; }
-.rack button:disabled canvas { filter: grayscale(1) brightness(.55); opacity: .35; }
+.rack button:disabled img { filter: grayscale(1) brightness(.55); opacity: .35; }
 button:active { transform: translateY(1px); }
 
 #panel { position: absolute; inset: 0; display: none; place-items: center; background: #1a0c0eb0; }

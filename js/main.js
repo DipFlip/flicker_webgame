@@ -67,21 +67,7 @@ function wear(kind, s) {
 
 function celebrate() {
   const fresh = unlocks();
-  if (fresh.length) openPurse(fresh, { wear, wearing: (kind, s) => skin(kind) === s, picture });
-}
-
-// A skin drawn into an 84 by 60 area.
-function picture(p, kind, s) {
-  p.save();
-  if (kind === 'coin') art.drawCoin(p, art.makeCoin(27, 3, s), { x: 42, y: 29, angle: 0 });
-  else {
-    const [x, w] = kind === 'board' ? [21, 42] : [0, 84];
-    p.beginPath(); p.roundRect(x, 1, w, 58, 4); p.clip();
-    p.translate(x, 1);
-    p.scale(0.5, 0.5);
-    s.paint(p, w * 2, 116);
-  }
-  p.restore();
+  if (fresh.length) openPurse(fresh, { wear, wearing: (kind, s) => skin(kind) === s });
 }
 
 function renderSkins() {
@@ -91,15 +77,12 @@ function renderSkins() {
     h.textContent = title;
     rack.className = 'rack';
     for (const s of list) {
-      const b = document.createElement('button'), c = document.createElement('canvas'), open = isOpen(s, now);
-      c.width = 168; c.height = 120;
-      const p = c.getContext('2d');
-      p.scale(2, 2);
-      picture(p, kind, s);
-      b.append(c, open ? s.name : howTo(s));
+      const b = document.createElement('button'), open = isOpen(s, now), pic = art.reward(kind, s.id).cloneNode();
+      pic.alt = '';
+      b.append(pic, open ? s.name : howTo(s));
       b.disabled = !open;
       b.setAttribute('aria-pressed', skin(kind) === s);
-      b.onclick = () => { wear(kind, s); renderSkins(); };
+      b.onclick = () => { wear(kind, s); for (const o of rack.children) o.setAttribute('aria-pressed', o === b); };
       rack.append(b);
     }
     return [h, rack];

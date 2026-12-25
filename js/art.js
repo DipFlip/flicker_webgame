@@ -27,6 +27,10 @@ const WORN = 0.35; // how much of it shows. Keep it faint
 const pics = {};
 if (typeof Image !== 'undefined') for (const name in UNITS) pics[name] = Object.assign(new Image(), { src: `img/play-${name}.webp` });
 
+// One small picture of every skin, for the purse and the skins page.
+const rewards = {};
+export const reward = (kind, id) => rewards[`${kind}-${id}`] ??= Object.assign(new Image(), { src: `img/reward-${kind}-${id}.webp` });
+
 const there = (name) => pics[name]?.naturalWidth > 0;
 export const ready = Promise.all(Object.values(pics).map((p) => p.decode().catch(() => {})));
 

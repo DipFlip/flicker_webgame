@@ -18,6 +18,8 @@ r purse:0 purse-0 1 96
 r purse:.5 purse-1 1 96
 r purse:1 purse-2 1 96
 r purseshadow:0 purse-shadow .5 64
+# one small picture of every skin, for the purse and the skins page
+for x in coin-gold coin-copper coin-silver coin-cap coin-chip coin-cookie table-mint table-gingham table-walnut table-terrazzo table-night board-paper board-ticking board-kraft board-card board-slate; do r "reward:$x" "reward-$x" 2.4 96; done
 # the game itself, from above
 r play:things play-things 1.8 96
 r playshadow:things playshadow-things .9 64
