@@ -91,3 +91,15 @@ for i in range(75):
     glow = ImageChops.add(glow, lay)
 im = ImageChops.add(im, glow.filter(ImageFilter.GaussianBlur(2)))
 im.save(T + 'street.png')
+
+# paper straw: slanted stripes that meet up round the back
+W, H = 2400, 150
+im = Image.new('RGB', (W, H), '#fbf5e8'); d = ImageDraw.Draw(im)
+for x in range(-H, W + H, 75): d.polygon([(x, 0), (x + 37, 0), (x + 37 + 75, H), (x + 75, H)], fill='#c4261f')
+im.save(T + 'straw.png')
+
+# linen napkin with a woven red border
+W, H = 1120, 1400
+im = Image.new('RGB', (W, H), '#f6f0e2'); d = ImageDraw.Draw(im)
+for q, c, k in ((52, '#c23a30', 14), (82, '#c23a30', 5)): d.rectangle((q, q, W - q, H - q), outline=c, width=k)
+im.save(T + 'napkin.png')

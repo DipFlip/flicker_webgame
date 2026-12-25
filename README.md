@@ -31,8 +31,9 @@ Serve it over https from its own address. On an iPhone open it in Safari, tap Sh
 | `js/main.js` | Screens, touch input and drawing order |
 | `js/skins.js` | Coins, tables and boards, and what unlocks each |
 | `js/room.js` | The diner on the start screen, with two hands playing. Puts the pictures in `img/` together with the chosen skins |
-| `tools/diner/` | The 3D scene those pictures, the icon and the launch screens are rendered from, with Blender. Run `render.sh` after changing it |
+| `tools/diner/` | The 3D scene all pictures in `img/`, the icon and the launch screens are rendered from, with Blender. Run `render.sh` after changing it |
 | `sw.js`, `manifest.webmanifest`, `launch/` | Home screen install and offline play. New files in `js/` or `img/` must be listed in `sw.js` (a test checks) |
 | `js/purse.js` | The purse that new skins come out of |
-| `js/art.js`, `js/audio.js` | Everything else drawn and heard, all generated in code |
+| `js/art.js` | The table during play: puts the pictures in `img/play-*` together with the chosen skins |
+| `js/audio.js` | Everything heard, all generated in code |
 | `js/bot.js` | Plays the demo on the menu and the tests |

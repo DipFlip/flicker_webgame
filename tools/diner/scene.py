@@ -1,7 +1,8 @@
 """Builds the diner in Blender and renders the layers the game puts together.
 usage: scene.py <layer> <out.png> <pixels per unit> <samples>
 layers: all, room, things, hand:L-press, shadow:L-press (L or R, press or hover), coin:<skin>, icon,
-        stage (behind the purse), purse:<0 shut to 1 open>, purseshadow:<same>
+        stage (behind the purse), purse:<0 shut to 1 open>, purseshadow:<same>,
+        play:<things, bars, rail, napkin, card, floor, table or coin-gold and so on>, playshadow:<same> for the game itself
 ZOOM=x,y,z,reach looks closely at one spot of the table.
 Table units as in js/room.js: x along the table, y towards the player, z up; 100 units = 1 Blender unit.
 """
@@ -505,6 +506,175 @@ def build_purse(opened, x0=W / 2, y0=70, yaw=.2):
     for o in GROUP[g]: o.parent = e
 
 
+# ---- things seen from above, for the game itself. Each is built around 0,0 and then put in its cell,
+# scaled so that what the coin bumps into has a radius of 80 units.
+CELL, TILT = 320, math.radians(15)
+
+
+def group_at(g, x, y, k, turn=0):
+    e = bpy.data.objects.new('e', None); col.objects.link(e); e.scale = (k, k, k); e.location = P(x, y); e.rotation_euler = (0, 0, turn)
+    for o in GROUP[g]: o.parent = e
+
+
+def play_cup(g):
+    china, red = mat('china', '#f7f1e6', .14, coat=.6), mat('band', '#b8201b', .15, coat=.6)
+    lathe(0, 0, curve([(0, 1), (20, 1), (24, 2), (40, 6), (47, 9), (47.6, 10.2), (46, 10.6), (38, 7.6), (24, 4.6), (20, 4), (0, 4)]), china, g)
+    lathe(0, 0, curve([(41.3, 7.9), (43.3, 9), (45.2, 10.2)]), red, g, z=.4)
+    lathe(0, 0, curve([(0, 4.4), (15, 4.4), (17, 6), (23, 12), (27.6, 22), (29.4, 32), (29.8, 34.5), (28.9, 35.5), (27.7, 34.5), (27.2, 31), (25, 22), (19, 12), (0, 8)]), china, g)
+    lathe(0, 0, [(0, 29.6), (24, 29.6), (27.1, 30)], mat('coffee', '#2c1003', .05, coat=.6), g)
+    lathe(0, 0, curve([(24.2, 30), (25.6, 30.5), (27, 30.3)]), mat('crema', '#9a5a26', .3), g)
+    q = lambda d, z: (d * .72, -d * .69, z)
+    tube([q(26, 29), q(37, 31), q(43, 25), q(39, 16), q(28, 13), q(20, 13)], 3.6, china, g)
+
+
+def play_saucer(g):
+    china, red = mat('china', '#f7f1e6', .14, coat=.6), mat('band', '#b8201b', .15, coat=.6)
+    lathe(0, 0, curve([(0, 1), (20, 1), (24, 2), (40, 6), (47, 9), (47.6, 10.2), (46, 10.6), (38, 7.6), (26, 4.2), (20, 3), (17.5, 3.6), (15.5, 3), (0, 3)]), china, g)
+    lathe(0, 0, curve([(41.3, 7.9), (43.3, 9), (45.2, 10.2)]), red, g, z=.4); lathe(0, 0, curve([(25.6, 4), (26.6, 4.5), (27.6, 4.6)]), red, g, z=.35)
+
+
+def play_shaker(g, body, holes):
+    lathe(0, 0, curve([(0, 0), (12, 0), (13, 1), (13, 2.6), (12, 3.4)]), chrome, g)
+    lathe(0, 0, curve([(11.8, 3), (12.2, 5), (11.9, 10), (10.6, 15), (7.6, 18.6), (3.6, 20.2), (0, 20.5)]), mat('body' + body, body, .13, coat=.8), g)
+    dot = mat('hole' + holes, holes, .6)
+    for i in range(7):
+        a, q = i / 6 * 6.283 + .26, 0 if i == 6 else 4.9
+        o = lathe(0, 0, curve([(0, .55), (.8, .45), (1.05, 0)]), dot, g, n=24); o.location = P(q * math.cos(a), q * math.sin(a), 20.3 if i == 6 else 19.35)
+        if i < 6: o.rotation_euler = (-math.sin(-a) * .32, math.cos(a) * .32, 0)
+
+
+PLATE = [(0, 1.2), (24, 1.2), (28, 2), (40, 6), (47, 8.4), (47.6, 9.4), (46, 9.9), (38, 7), (30, 3.8), (26, 3), (0, 3)]
+
+
+def play_plate(g, broken):
+    china = mat('plate', '#fbf8f0', .12, coat=.7); blue = mat('blue', '#2a62a4', .14, coat=.7)
+    prof = curve(PLATE, 10); n = 360; rs = random.Random(8)
+    fine = [prof[0]]
+    for a, b in zip(prof, prof[1:]): m = max(1, int(math.dist(a, b) / 1.2)); fine += [(a[0] + (b[0] - a[0]) * i / m, a[1] + (b[1] - a[1]) * i / m) for i in range(1, m + 1)]
+    seeds = [(math.cos(i / 8 * 6.283 + rs.uniform(-.25, .25)) * d, math.sin(i / 8 * 6.283 + rs.uniform(-.2, .2)) * d) for i in range(8) for d in (rs.uniform(24, 36),)] + [(3, -2)]
+    faces = {}; verts = [(q * math.cos(6.28318 * i / n), q * math.sin(6.28318 * i / n), h) for q, h in fine for i in range(n)]; top = len(fine) // 2
+    for j in range(len(fine) - 1):
+        for i in range(n):
+            k = (i + 1) % n; f = (j * n + i, (j + 1) * n + i, (j + 1) * n + k, j * n + k); x = sum(verts[v][0] for v in f) / 4; y = sum(verts[v][1] for v in f) / 4
+            w = 2.6 * noise.noise((x * .16, y * .16, 1)), 2.6 * noise.noise((x * .16, y * .16, 7)); q = math.hypot(x, y)
+            piece = min(range(9), key=lambda s: math.hypot(x + w[0] - seeds[s][0], y + w[1] - seeds[s][1]) * (1.25 if s == 8 else 1)) if broken else 0
+            faces.setdefault(piece, []).append((f, j > top * .9 and (40.4 < q < 44.4 or 27.3 < q < 28.6)))
+    for piece, fs in faces.items():
+        used = sorted({v for f, _ in fs for v in f}); at = {v: i for i, v in enumerate(used)}; cx = sum(verts[v][0] for v in used) / len(used); cy = sum(verts[v][1] for v in used) / len(used)
+        sh = .967 if broken else 1; dz = rs.uniform(0, 1.2) if broken else 0; tx, ty = (rs.uniform(-.035, .035), rs.uniform(-.035, .035)) if broken else (0, 0)
+        o = mesh_of([P(cx * (1.012 if broken else 1) + (verts[v][0] - cx) * sh, cy * (1.012 if broken else 1) + (verts[v][1] - cy) * sh, verts[v][2] + dz + (verts[v][0] - cx) * tx + (verts[v][1] - cy) * ty) for v in used], [tuple(at[v] for v in f) for f, _ in fs])
+        bm = bmesh.new(); bm.from_mesh(o); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(o); bm.free()
+        o = add('plate', o, china, g); o.data.materials.append(blue)
+        for p, (_, b) in zip(o.data.polygons, fs): p.material_index = int(b)
+    if broken: lathe(0, 0, [(0, .3), (45, .3)], mat('under', '#2a2622', .9), g)
+
+
+def play_coaster(g):
+    felt, cream = mat('felt', '#1f7a72', .85, bump=(70, .5, 5)), mat('creamf', '#f3e6cd', .85, bump=(70, .4, 5))
+    z = 3.4
+    lathe(0, 0, [(0, 0), (47, 0), (47.6, .6), (47.6, z - .6), (47, z), (41, z)], felt, g)
+    for a, b, m in ((29.5, 41, cream), (26.5, 29.5, felt), (14, 26.5, cream), (0, 14, felt)): lathe(0, 0, [(b, z), (a, z)], m, g)
+
+
+def play_stain(g, seed):
+    rs = random.Random(seed); ph = [rs.uniform(0, 6.28) for _ in range(4)]; wet = mat('wet', '#4a1c07', .05, coat=.6)
+    def blob(cx, cy, r, h, wob):
+        n, m = 160, 14; v, f = [], []
+        for j in range(m + 1):
+            t = j / m; z = h * (1 - t ** 3.2) ** .5
+            for i in range(n):
+                a = 6.28318 * i / n; q = r * t * (1 + wob * (math.sin(a * 2 + ph[0]) * .5 + math.sin(a * 3 + ph[1]) + math.sin(a * 5 + ph[2]) * .7 + math.sin(a * 9 + ph[3]) * .25)); v.append(P(cx + q * math.cos(a), cy + q * math.sin(a), z + .15))
+        for j in range(m):
+            for i in range(n): k = (i + 1) % n; f.append((j * n + i, (j + 1) * n + i, (j + 1) * n + k, j * n + k))
+        add('blob', mesh_of(v, f), wet, g)
+    blob(0, 0, 46, 2, .05)
+    for _ in range(3 + seed % 2): a, r = rs.uniform(0, 6.28), rs.uniform(2, 4.6); blob(math.cos(a) * 56, math.sin(a) * 56, r, r * .35, .03)
+
+
+def build_play():
+    k = 80 / 47.6
+    for i, (f, s) in enumerate(((play_cup, k), (play_saucer, k), (lambda g: play_shaker(g, '#f6f1e6', '#2a2a2c'), 80 / 13), (lambda g: play_shaker(g, '#26262a', '#e9e4d8'), 80 / 13), (lambda g: play_plate(g, False), k),
+                                (lambda g: play_plate(g, True), k), (play_coaster, k), (lambda g: play_stain(g, 1), 80 / 48), (lambda g: play_stain(g, 2), 80 / 48), (lambda g: play_stain(g, 3), 80 / 48))):
+        g = f'play{i}'; f(g); group_at(g, i % 5 * CELL + 130, i // 5 * CELL + 135, s); GROUP.setdefault('play', []).extend(GROUP[g])
+    return 5 * CELL, 2 * CELL
+
+
+def build_bars():
+    n, m, L, R = 400, 48, 200, 12; v, f, uv = [], [], []
+    for j in range(n + 1):
+        for i in range(m + 1): a = 6.28318 * i / m; v.append(P(220 - L + 2 * L * j / n, 40 + R * math.cos(a), R + R * math.sin(a))); uv.append((j / n, i / m))
+    for j in range(n):
+        for i in range(m): k = j * (m + 1) + i; f.append((k, k + 1, k + m + 2, k + m + 1))
+    me = mesh_of(v, f); lay = me.uv_layers.new(name='uv')
+    for lp in me.loops: lay.data[lp.index].uv = uv[lp.vertex_index]
+    o = add('straw', me, mat('strawpaper', rough=.42, image='straw.png', coat=.25, bump=(40, .06, 4)), 'play'); q = o.modifiers.new('s', 'SOLIDIFY'); q.thickness = .02; q.offset = -1
+    return 440, 80
+
+
+def build_card():
+    """A sheet of stiff card with its corners a little up. The game stretches its middle to any size."""
+    n = 80; v = []; f = []
+    for j in range(n + 1):
+        for i in range(n + 1):
+            a, b = i / n * 2 - 1, j / n * 2 - 1; q = max(abs(a), abs(b)); t = math.hypot(a, b) or 1
+            # a square with slightly round corners
+            c = .06; dx, dy = max(0, abs(a) - 1 + c), max(0, abs(b) - 1 + c); d = math.hypot(dx, dy); m = max(dx, dy); k = m / d if d else 1
+            x = math.copysign(min(abs(a), 1 - c) + dx * k, a); y = math.copysign(min(abs(b), 1 - c) + dy * k, b)
+            v.append(P(120 + 80 * x, 120 + 80 * y, 2.2 + 5 * max(0, abs(a) + abs(b) - 1.25) ** 2 / .56 + 1.2 * max(0, q - .7) ** 2 / .09))
+    for j in range(n):
+        for i in range(n): k = j * (n + 1) + i; f.append((k, k + n + 1, k + n + 2, k + 1))
+    o = add('card', mesh_of(v, f), mat('white', (.8, .8, .8), .75, bump=(120, .05, 2)), 'play'); q = o.modifiers.new('s', 'SOLIDIFY'); q.thickness = .016; q.offset = -1
+    return 240, 240
+
+
+def build_floor():
+    rs = random.Random(3); box(-300, 700, -300, 700, -8, -3, mat('grout', '#120a0b', .9), 'play')
+    red, dark = mat('tr', '#4d2024', .3, coat=.4, bump=(30, .06, 5)), mat('td', '#2b1417', .3, coat=.4, bump=(30, .06, 5))
+    turn = {(i, j): (rs.uniform(-.012, .012), rs.uniform(-.012, .012)) for i in range(4) for j in range(4)}
+    for i in range(-2, 6):
+        for j in range(-2, 6): o = box(i * 100 + 1.6, i * 100 + 98.4, j * 100 + 1.6, j * 100 + 98.4, -4, 0, red if (i + j) % 2 else dark, 'play', 2.4); a, b = turn[i % 4, j % 4]; o.data.transform(Matrix.Translation(P(i * 100 + 50, j * 100 + 50)) @ Matrix.Rotation(a, 4, 'X') @ Matrix.Rotation(b, 4, 'Y') @ Matrix.Translation(-P(i * 100 + 50, j * 100 + 50)))
+    return 400, 400
+
+
+def build_rail():
+    tube([(18, 30, 1), (24, 30, 3), (60, 30, 3), (380, 30, 3), (416, 30, 3), (422, 30, 1)], 6, chrome, 'play')
+    return 440, 60
+
+
+def build_napkin():
+    w, h, nx, ny = 280, 350, 140, 175; v, f, uv = [], [], []
+    for j in range(ny + 1):
+        for i in range(nx + 1):
+            a, b = i / nx, j / ny; fold = sum(d * math.exp(-abs(t - c) / .012) + e * math.exp(-((t - c) / .16) ** 2) for t, c, d, e in ((a, .5, -2.2, 3), (b, 1 / 3, -2, 2.4), (b, 2 / 3, 1.6, 2)))
+            edge = min(a, 1 - a, b, 1 - b); soft = 5 * noise.noise((a * 2.6, b * 3.2, 4)) + 1.6 * noise.noise((a * 8, b * 10, 2)); corner = max(0, (abs(a - .5) + abs(b - .5) - .8)) * 40
+            v.append(P(20 + a * w + 1.5 * noise.noise((b * 5, 0, 3)), 20 + b * h + 1.5 * noise.noise((a * 5, 9, 3)), 7 + max(-4, fold + soft) * min(1, .25 + edge * 8) + corner)); uv.append((a, 1 - b))
+    for j in range(ny):
+        for i in range(nx): k = j * (nx + 1) + i; f.append((k, k + nx + 1, k + nx + 2, k + 1))
+    me = mesh_of(v, f); lay = me.uv_layers.new(name='uv')
+    for lp in me.loops: lay.data[lp.index].uv = uv[lp.vertex_index]
+    o = add('napkin', me, mat('cloth', rough=.9, image='napkin.png', bump=(130, .25, 2)), 'play'); q = o.modifiers.new('s', 'SOLIDIFY'); q.thickness = .012; q.offset = -1
+    return 320, 390
+
+
+def from_above(w, h):
+    """Looks almost straight down at the table from 0,0 to w,h. The picture is squashed by cos(TILT); post.py undoes that."""
+    for o in [o for o in col.objects if o.type == 'LIGHT']: bpy.data.objects.remove(o)
+    c, s = math.cos(TILT), math.sin(TILT); up, back = Vector((0, c, s)), Vector((0, -s, c))
+    cam = bpy.data.cameras.new('c'); cam.type = 'ORTHO'; cam.ortho_scale = max(w, h * c) / 100; cam.clip_end = 200; o = bpy.data.objects.new('c', cam); col.objects.link(o); sc.camera = o
+    pos = P(w / 2, h / 2) + back * 40; o.matrix_world = Matrix(((1, 0, 0, pos.x), (0, up.y, back.y, pos.y), (0, up.z, back.z, pos.z), (0, 0, 0, 1)))
+    sc.render.resolution_x, sc.render.resolution_y = round(w * ppu), round(h * c * ppu); sc.render.film_transparent = True; sc.render.image_settings.color_mode = 'RGBA'
+    # light and reflections from very far away, so that every cell gets exactly the same
+    d = bpy.data.lights.new('l', 'SUN'); d.energy = 2.6; d.color = (1, .88, .72); d.angle = .3; o = bpy.data.objects.new('l', d); col.objects.link(o); o.rotation_euler = Vector((.5, -.62, -1)).to_track_quat('-Z', 'Y').to_euler()
+    n, l = world.node_tree.nodes, world.node_tree.links; tc = n.new('ShaderNodeTexCoord'); total = None
+    for way, near, far, tint in (((-.42, .5, .76), .80, .97, (3.2, 2.7, 2.1)), ((.3, .85, .5), .93, .995, (1.6, 1.4, 1.1)), ((0, -.3, -1), .2, .9, (.5, .46, .4)), ((.85, -.1, .35), .8, .98, (.25, .7, .8)), ((0, 1, .12), .86, .97, (1.5, .16, .1)), ((0, 0, 1), -1, 1, (.3, .3, .33))):
+        q = Vector(way).normalized(); v = n.new('ShaderNodeVectorMath'); v.operation = 'DOT_PRODUCT'; v.inputs[1].default_value = q; l.new(tc.outputs['Generated'], v.inputs[0])
+        m = n.new('ShaderNodeMapRange'); m.interpolation_type = 'SMOOTHSTEP'; m.inputs['From Min'].default_value = near; m.inputs['From Max'].default_value = far; l.new(v.outputs['Value'], m.inputs['Value'])
+        t = n.new('ShaderNodeVectorMath'); t.operation = 'SCALE'; t.inputs[0].default_value = tint; l.new(m.outputs[0], t.inputs['Scale'])
+        if total: a = n.new('ShaderNodeVectorMath'); l.new(total, a.inputs[0]); l.new(t.outputs[0], a.inputs[1]); total = a.outputs[0]
+        else: total = t.outputs[0]
+    l.new(total, bg.inputs[0]); bg.inputs[1].default_value = .8
+
+
 # ---- light and camera
 def light(kind, loc, energy, color, size, target=None, **kw):
     d = bpy.data.lights.new('l', kind); d.energy = energy; d.color = color
@@ -604,6 +774,18 @@ if kind == 'icon':
     for o in [o for o in col.objects if o.type == 'LIGHT']: bpy.data.objects.remove(o)
     light('AREA', (-160, -160, 260), 70, (1, .9, .76), 1.2, (0, 0, 0)); light('AREA', (260, 120, 160), 22, (.6, .75, 1), 1.6, (0, 0, 0)); light('AREA', (0, -330, 120), 40, (1, .85, .7), 2.4, (0, 0, 0))
     camera((4, 0, 0), (50, 50, 50, 50), 0, 0)
+if kind.startswith('play'): # play:things, play:bars, play:napkin, play:coin-gold, play:table; playshadow:<same>
+    if arg.startswith('coin'):
+        for i in range(16):
+            build_coin(arg[5:]); GROUP['c'] = GROUP.pop('coin'); group_at('c', i % 4 * 180 + 90, i // 4 * 180 + 90, 75 / 22, -i / 16 * 2 * math.pi); GROUP.setdefault('play', []).extend(GROUP.pop('c'))
+        size = 720, 720
+    elif arg == 'table':
+        o = rounded(30, 830, 30, 400, 16); slab(o, [(0, -20), (8, -18), (9, -8), (9, -3), (8, .2), (5.5, 1.6), (2.6, 1.8), (.6, 1), (0, 0)], steel, 'play', 'edge'); slab(o, [(-.2, -1), (-.2, .15)], mat('top', (.8, .8, .8), .9), 'play', 'top'); size = 860, 430
+    else: size = {'things': build_play, 'bars': build_bars, 'napkin': build_napkin, 'card': build_card, 'floor': build_floor, 'rail': build_rail}[arg]()
+    from_above(*size)
+    if arg == 'table': light('SPOT', (430, 150, 420), 260, (1, .82, .6), .5, (430, 215, 0), spot_size=2, spot_blend=1); bg.inputs[1].default_value = .5
+    if kind == 'playshadow':
+        hide('play', visible_camera=False); box(-900, 2400, -900, 1800, -3, 0, mat('catch', (.8, .8, .8), .9), 'catch'); hide('catch', is_shadow_catcher=True)
 if 'ZOOM' in os.environ:
     x, y, z, q = map(float, os.environ['ZOOM'].split(',')); camera((x, y, z), (q, q, q * .7, q * .7), 0, 0)
 bpy.ops.render.render(write_still=True)

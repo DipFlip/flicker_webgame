@@ -1,5 +1,5 @@
 #!/bin/sh
-# Renders every picture of the start screen and the purse into img/. Takes about 20 minutes on 4 cores.
+# Renders every picture of the start screen, the purse and the game into img/. Takes about 30 minutes on 4 cores.
 # Needs Python with: bpy numpy scikit-image pillow fonttools brotli, and Node with Playwright.
 set -e
 cd "$(dirname "$0")"
@@ -18,4 +18,18 @@ r purse:0 purse-0 1 96
 r purse:.5 purse-1 1 96
 r purse:1 purse-2 1 96
 r purseshadow:0 purse-shadow .5 64
+# the game itself, from above
+r play:things play-things 1.8 96
+r playshadow:things playshadow-things .9 64
+r play:bars play-bars 2.4 96
+r playshadow:bars playshadow-bars 1.2 64
+r play:rail play-rail 2 96
+r play:napkin play-napkin 2.4 64
+r playshadow:napkin playshadow-napkin 1 64
+r play:card play-card 2 96
+r playshadow:card playshadow-card 1.5 64
+r play:floor play-floor 1.2 96
+r play:table play-table 2 64
+for c in gold copper silver cap chip cookie; do r "play:coin-$c" "play-coin-$c" 1.5 96; done
+r playshadow:coin-gold playshadow-coin-gold .5 64
 python post.py ../..  # prints where things.webp goes, for PICTURES in js/room.js

@@ -73,7 +73,7 @@ function celebrate() {
 // A skin drawn into an 84 by 60 area.
 function picture(p, kind, s) {
   p.save();
-  if (kind === 'coin') p.drawImage(art.makeCoin(27, 3, s).face, 13, 1, 58, 58);
+  if (kind === 'coin') art.drawCoin(p, art.makeCoin(27, 3, s), { x: 42, y: 29, angle: 0 });
   else {
     const [x, w] = kind === 'board' ? [21, 42] : [0, 84];
     p.beginPath(); p.roundRect(x, 1, w, 58, 4); p.clip();
@@ -163,6 +163,8 @@ function redraw() {
     coinArt = { ...art.makeCoin(world.R, view.dpr, coin), dpr: view.dpr, id: coin.id };
   }
 }
+
+art.ready.then(redraw);
 
 // ---- rounds ----------------------------------------------------------------
 
@@ -414,7 +416,7 @@ function draw() {
   for (const side of ['L', 'R']) {
     const m = world.mat(side), was = shown[side] ??= { ...m };
     for (const k in m) was[k] += (m[k] - was[k]) * 0.2;
-    art.drawMat(g, was, board);
+    art.drawMat(g, was, board, m);
   }
   // Things already on the table glide to their new places; others grow in or shrink away.
   const glide = Math.min(1, age / 0.35), ease = glide * glide * (3 - 2 * glide);

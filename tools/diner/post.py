@@ -1,7 +1,7 @@
 """Turns the renders in out/ into the game's pictures: glow, soft edges, cropping, WebP."""
 import glob, os, sys
 import numpy as np
-from PIL import Image, ImageChops, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__)); GAME = sys.argv[1]
 OUT, IMG = HERE + '/out/', GAME + '/img/'
@@ -43,6 +43,36 @@ for n in '012': Image.open(f'{OUT}purse-{n}.png').crop(BOX).save(f'{IMG}purse-{n
 a = np.asarray(Image.open(OUT + 'purse-shadow.png').getchannel('A').crop([v // 2 for v in BOX])).astype(float); base = np.percentile(a, 40)
 a = np.clip((a - base - 6) / (255 - base) * 255, 0, 255) * np.asarray(fade(a.shape[::-1], 20)) / 255
 s = Image.new('RGBA', a.shape[::-1], (6, 14, 14, 0)); s.putalpha(Image.fromarray(a.astype('uint8'))); s.save(IMG + 'purse-shadow.webp', quality=80, method=6)
+# the game itself, seen from above: straightened up, with each thing's shadow under it
+def play(name, shadow, cells=(1, 1), cut=None, quality=88):
+    im = Image.open(f'{OUT}play-{name}.png'); tall = lambda i, w: i.resize((w, round(i.height * w / i.width / .9659258)), Image.LANCZOS); im = tall(im, im.width)
+    if shadow:
+        a = np.asarray(tall(Image.open(f'{OUT}playshadow-{name}.png').getchannel('A'), im.width).resize(im.size)).astype(float); base = np.percentile(a, 45)
+        cw, ch = im.width // cells[0], im.height // cells[1]; edge = np.tile(np.asarray(fade((cw, ch), 14)), cells[::-1]); full = np.zeros(a.shape); full[:edge.shape[0], :edge.shape[1]] = edge
+        a = np.clip((a - base - 9) / (246 - base) * 255, 0, 255) * full / 255
+        s = Image.new('RGBA', im.size, (6, 20, 24, 0)); s.putalpha(Image.fromarray(a.astype('uint8')))
+        if shadow == 'apart': s.save(f'{IMG}play-{name}-shadow.webp', quality=80, method=6)
+        else: im = Image.alpha_composite(s, im)
+    if cut: im = cut(im)
+    if name[:4] in ('thin', 'bars', 'napk', 'coin'): # more contrast and color, as they are small and on bright tables
+        a = im.getchannel('A'); im = ImageEnhance.Color(im.convert('RGB').point([min(255, round(255 * (v / 255) ** 1.35 * 1.17)) for v in range(256)] * 3)).enhance(1.12); im.putalpha(a)
+    im.save(f'{IMG}play-{name}.webp', quality=quality, method=6)
+
+
+def hollow(im): # the table's edge only; the game paints the top itself
+    k = im.width / 860; m = Image.new('L', im.size, 255); ImageDraw.Draw(m).rounded_rectangle([round(v * k) for v in (30, 30, 830, 400)], 16 * k, fill=0)
+    im.putalpha(ImageChops.multiply(im.getchannel('A'), m)); return im
+
+
+def white(im): # the card is multiplied with the chosen design, so its middle has to be pure white
+    a = np.asarray(im).astype(float); mid = a[a.shape[0] // 2 - 20:a.shape[0] // 2 + 20, a.shape[1] // 2 - 20:a.shape[1] // 2 + 20, :3].mean((0, 1)); a[..., :3] = np.clip(a[..., :3] / mid * 255, 0, 255); return Image.fromarray(a.astype('uint8'))
+
+
+play('things', 'under', (5, 2)); play('bars', 'under'); play('napkin', 'under'); play('rail', None); play('floor', None, cut=lambda i: i.convert('RGB').resize((480, 480), Image.LANCZOS), quality=80)
+play('table', None, cut=hollow); play('card', 'apart', cut=white)
+for c in ('gold', 'copper', 'silver', 'cap', 'chip', 'cookie'): play('coin-' + c, None)
+a = np.asarray(Image.open(OUT + 'playshadow-coin-gold.png').getchannel('A').resize((360, 360))).astype(float)[:90, :90]; a = np.clip((a - np.percentile(a, 5) - 3) * 1.05, 0, 255) * np.asarray(fade((90, 90), 6)) / 255
+s = Image.new('RGBA', (90, 90), (6, 20, 24, 0)); s.putalpha(Image.fromarray(a.astype('uint8'))); s.save(IMG + 'play-coin-shadow.webp', quality=85, method=6)
 icon = bloom(Image.open(OUT + 'icon.png').convert('RGB'), .12)
 for n in (180, 192, 512): icon.resize((n, n), Image.LANCZOS).save(f'{GAME}/icon-{n}.png', optimize=True)
 
