@@ -25,10 +25,13 @@ export function unlock() {
     src.loop = true;
     slideFilter = ctx.createBiquadFilter();
     slideFilter.type = 'bandpass';
-    slideFilter.Q.value = 0.8;
+    slideFilter.Q.value = 0.9;
+    const soft = ctx.createBiquadFilter(); // takes the hiss off, leaving a low murmur of coin on table
+    soft.type = 'lowpass';
+    soft.frequency.value = 750;
     slideGain = ctx.createGain();
     slideGain.gain.value = 0;
-    src.connect(slideFilter).connect(slideGain).connect(out);
+    src.connect(slideFilter).connect(soft).connect(slideGain).connect(out);
     src.start();
   }
   if (ctx.state !== 'running') ctx.resume();
@@ -66,8 +69,8 @@ export const play = {
   slide(speed) {
     if (!ctx) return;
     const v = Math.min(1, speed / 1500), t = ctx.currentTime;
-    slideGain.gain.setTargetAtTime(v ? 0.02 + v * 0.16 : 0, t, 0.02);
-    slideFilter.frequency.setTargetAtTime(900 + v * 3200, t, 0.03);
+    slideGain.gain.setTargetAtTime(v * 0.2, t, 0.05);
+    slideFilter.frequency.setTargetAtTime(260 + v * 300, t, 0.05);
   },
   press() { if (ready()) burst(900, 0.15, 0.03); },
   flick(speed) { if (ready()) { burst(2600, 0.1 + speed / 9000, 0.05); ping(2300, 0.03, 0.12); } },
