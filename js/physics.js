@@ -64,7 +64,7 @@ export class World {
 
   // obstacles: circles {x,y,r,move?}, rails: bounce off top/bottom edges, patches: puddles {x,y,r},
   // mats: {L, R}, each {w, h, y} as shares of the table; a missing one is full size
-  // An obstacle is round, or with `len` a bar lying along the table that reaches this far each way.
+  // An obstacle is round, or with `len` a bar that reaches this far each way, lying along the table or at an angle (`turn`).
   // drift: it wanders at this speed, bouncing off the edges and its own kind; fragile: breaks on the second hit.
   // gate: {x}, where a pass has to be measured; move(t) gives an obstacle's {x, y}
   setScene({ obstacles = [], rails = false, patches = [], mats = {}, gate = null }) {
@@ -366,13 +366,16 @@ export class World {
   }
 
   collideObstacle(c, o) {
-    const ox = o.len ? clamp(c.x, o.x - o.len, o.x + o.len) : o.x; // the nearest point of a bar
-    const dx = c.x - ox, dy = c.y - o.y, size = o.r + this.R, roaming = roams(o);
+    // Seen along the bar, everything is as if it lay straight.
+    const cos = Math.cos(o.turn ?? 0), sin = Math.sin(o.turn ?? 0), along = (c.x - o.x) * cos + (c.y - o.y) * sin;
+    const near = o.len ? clamp(along, -o.len, o.len) : 0, ox = o.x + near * cos, oy = o.y + near * sin; // the nearest point of a bar
+    const dx = along - near, dy = (c.y - o.y) * cos - (c.x - o.x) * sin, size = o.r + this.R, roaming = roams(o);
     const ax = Math.abs(dx), ay = Math.abs(dy), sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
     const side = size - ax, top = size - ay, corner = size * (SLANT[0] + FLAT * SLANT[1]) - ax * SLANT[0] - ay * SLANT[1];
     const deep = Math.min(side, top, corner); // how far in, through the nearest face
     if (deep <= 0) return;
-    const [nx, ny] = deep === side ? [sx, 0] : deep === top ? [0, sy] : [sx * SLANT[0], sy * SLANT[1]];
+    const [mx, my] = deep === side ? [sx, 0] : deep === top ? [0, sy] : [sx * SLANT[0], sy * SLANT[1]];
+    const nx = mx * cos - my * sin, ny = mx * sin + my * cos;
     c.x += nx * deep;
     c.y += ny * deep;
     if (roaming && !c.hop) { // never squeeze a coin off the table
@@ -399,7 +402,7 @@ export class World {
     c.clinks++;
     if (c.state === 'idle') { c.state = 'slide'; c.since = this.time; c.from ??= this.sideOf(c.x); }
     this.jolt(c, -vn);
-    this.emit('clink', { coin: c, hit: -vn, kind: o.kind, x: ox + nx * o.r, y: o.y + ny * o.r, obstacle: o });
+    this.emit('clink', { coin: c, hit: -vn, kind: o.kind, x: ox + nx * o.r, y: oy + ny * o.r, obstacle: o });
   }
 
   // A tap just ahead of the coin knocks it back, once. It works only for a moment and only where the

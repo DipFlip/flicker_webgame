@@ -371,6 +371,23 @@ test('a coin that runs into a cup comes straight back', () => {
   }
 });
 
+test('straws point from one card to the other, and a shot down the middle arrives', () => {
+  const level = LEVELS.find((l) => l.id === 'straws');
+  for (const [W, H] of Object.values(SCREENS)) for (const from of ['L', 'R']) for (let i = 0; i < 20; i++) {
+    const w = new World(W, H), to = from === 'L' ? 'R' : 'L', mats = {};
+    if (i % 2) mats[from] = level.scene(w, 0, from).mat;
+    w.setScene({ mats });
+    const s = level.scene(w, 1, to);
+    w.setScene({ ...s, mats: { ...mats, [to]: s.mat } });
+    const c = w.addCoin(from), a = w.mat(from), b = w.mat(to), dx = (b.x0 + b.x1 - a.x0 - a.x1) / 2, dy = (b.y0 + b.y1 - a.y0 - a.y1) / 2, d = Math.hypot(dx, dy);
+    const v = Math.sqrt(2 * w.friction * d * 1.05);
+    w.launch(c, (dx / d) * v, (dy / d) * v, from);
+    let arrived = false;
+    for (let k = 0; k < 240; k++) { w.step(1 / 60); arrived ||= w.sideOf(c.x, 0, c.y) === to; }
+    assert.ok(arrived && !c.clinks, `${W} ${from}`);
+  }
+});
+
 test('two coins can be juggled, for double points when both are moving', () => {
   let best = 0, juggled = 0;
   for (let i = 0; i < 5; i++) {

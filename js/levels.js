@@ -101,15 +101,16 @@ const roundIt = (w, size, h) => ({
   obstacles: column(w, w.H * (0.5 - size / 2), w.H * (0.5 + size / 2), ['pepper', 'cup', 'salt']),
 });
 
-// Two long straws with a lane between them, and one between each and its wall. The mats take turns on
-// either side of the middle lane, so most shots catch a straw and rattle through.
+// Two long straws with a lane between them that points from one mat to the other. The mats lie at opposite
+// corners, so the straws lie at a slant: straight down the lane works, and so does rattling through it.
 function straws(w, to, h, lane) {
-  const from = w.mat(to === 'R' ? 'L' : 'R'), middle = (from.y0 + from.y1) / 2 / w.H;
+  const from = w.mat(to === 'R' ? 'L' : 'R'), x0 = (from.x0 + from.x1) / 2, y0 = (from.y0 + from.y1) / 2, middle = y0 / w.H;
   const low = Math.abs(middle - 0.5) < 0.05 ? Math.random() < 0.5 : middle < 0.5;
-  const r = w.R * 0.32, off = (w.R * lane) / 2 + r, y = 0.5 + (low ? 1 : -1) * (0.47 - h / 2);
+  const mat = { w: 0.24, h, y: 0.5 + (low ? 1 : -1) * (0.47 - h / 2) }, x1 = w.W * (to === 'R' ? 0.88 : 0.12), y1 = mat.y * w.H;
+  const r = w.R * 0.32, off = (w.R * lane) / 2 + r, turn = Math.atan((y1 - y0) / (x1 - x0));
   return {
-    rails: true, mat: { w: 0.24, h, y },
-    obstacles: [-1, 1].map((k) => ({ kind: 'straw', x: w.W / 2, y: w.H / 2 + k * off, r, len: w.W * 0.17 })),
+    rails: true, mat,
+    obstacles: [-1, 1].map((k) => ({ kind: 'straw', x: (x0 + x1) / 2 - k * off * Math.sin(turn), y: (y0 + y1) / 2 + k * off * Math.cos(turn), r, len: w.W * 0.17, turn })),
   };
 }
 

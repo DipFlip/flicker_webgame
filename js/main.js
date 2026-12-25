@@ -6,7 +6,7 @@ import * as art from './art.js';
 import { Room } from './room.js';
 import { openPurse } from './purse.js';
 import { SKINS, find, howTo, isOpen } from './skins.js';
-import { play, buzz, unlock, setMuted } from './audio.js';
+import { play, buzz, unlock, setMuted, setCoin } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('table'), g = canvas.getContext('2d', { alpha: false });
@@ -63,6 +63,7 @@ function wear(kind, s) {
   store.skin[kind] = s.id;
   store.save();
   redraw();
+  if (kind === 'coin') { setCoin(s.id); play.sample(); }
 }
 
 function celebrate() {
@@ -142,6 +143,7 @@ function redraw() {
   if (screen !== 'menu') room = art.drawRoom(view.w, view.h, view.dpr, box, skin('table'));
   if (screen === 'menu') diner.build(world, skin('table'), skin('board'));
   const coin = skin('coin');
+  setCoin(coin.id);
   if (coinArt?.R !== world.R || coinArt.dpr !== view.dpr || coinArt.id !== coin.id) {
     coinArt = { ...art.makeCoin(world.R, view.dpr, coin), dpr: view.dpr, id: coin.id };
   }
@@ -422,7 +424,7 @@ function draw() {
   if (glide < 1) for (const o of leaving.obstacles) if (!kept.has(o)) art.drawObstacle(g, o, 1 - ease);
   world.obstacles.forEach((o) => {
     const was = moved.get(o);
-    if (was && was !== o && was.r !== o.r && glide < 1) o = { ...o, r: was.r + (o.r - was.r) * ease };
+    if (was && was !== o && (was.r !== o.r || was.turn !== o.turn) && glide < 1) o = { ...o, r: was.r + (o.r - was.r) * ease, turn: (was.turn ?? 0) + ((o.turn ?? 0) - (was.turn ?? 0)) * ease };
     art.drawObstacle(g, o, was ? 1 : bounce, ...(was && !roams(o) ? [was.x + (o.x - was.x) * ease, was.y + (o.y - was.y) * ease] : [o.x, o.y]));
   });
   // The napkin is laid once and stays until the table changes.

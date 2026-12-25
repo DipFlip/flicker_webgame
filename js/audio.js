@@ -65,19 +65,51 @@ function burst(freq, gain, decay, at = 0, q = 1) {
 const ping = (base, gain, decay, at = 0) =>
   [[1, 1], [1.52, 0.5], [2.76, 0.45], [4.1, 0.2]].forEach(([r, a]) => tone(base * r, gain * a, decay / Math.sqrt(r), at));
 
+// What each coin sounds like when something hits it: pitch, loudness, how long it may ring, and when.
+const VOICES = {
+  gold: ping,
+  copper(f, g, d, at = 0) { ping(f * 0.7, g, d * 0.6, at); tone(f * 0.21, g * 0.5, 0.05, at); }, // duller and shorter
+  silver(f, g, d, at = 0) { [[1, 1], [2, 0.3], [3.01, 0.1]].forEach(([r, a]) => tone(f * 0.86 * r, g * a, (d * 1.8) / r, at)); }, // a small clear bell
+  cap(f, g, d, at = 0) { // thin tin, with a second tick as it rocks
+    for (const [k, t] of [[1, 0], [0.5, 0.034]]) { [[0.5, 1], [0.69, 0.7], [1.12, 0.4]].forEach(([r, a]) => tone(f * r, g * a * k, 0.045, at + t)); burst(2400, g * k * 0.8, 0.014, at + t); }
+  },
+  chip(f, g, d, at = 0) { tone(f * 0.34, g * 1.5, 0.04, at, f * 0.27); tone(f * 0.56, g * 0.7, 0.028, at); burst(1300, g * 1.6, 0.02, at); }, // a clay clack
+  cookie(f, g, d, at = 0) { // a soft thud and a few crumbs
+    tone(170, g * 2, 0.08, at, 90);
+    for (let i = 0; i < 4; i++) burst(600 + Math.random() * 900, g * (1.8 - i * 0.35), 0.016, at + i * 0.014 + Math.random() * 0.01);
+  },
+};
+// How much a rail or a cup rings when this coin hits it, how loud it slides, and how it lands on the floor.
+const FEEL = {
+  gold: { ring: 1, slide: 1, bounces: 9, gap: 0.19 },
+  copper: { ring: 0.8, slide: 1, bounces: 8, gap: 0.18 },
+  silver: { ring: 0.8, slide: 0.9, bounces: 10, gap: 0.19 },
+  cap: { ring: 0.45, slide: 0.8, bounces: 8, gap: 0.15 },
+  chip: { ring: 0.4, slide: 0.9, bounces: 6, gap: 0.15 },
+  cookie: { ring: 0.15, slide: 0.6, bounces: 2, gap: 0.12 },
+};
+let coin = 'gold';
+const voice = (...a) => VOICES[coin](...a);
+const extra = (...a) => { if (coin !== 'gold') voice(...a); }; // on top of sounds that already suit gold
+
+// Which coin is in play, by its skin's id.
+export const setCoin = (id) => { coin = VOICES[id] ? id : 'gold'; };
+
 export const play = {
   slide(speed) {
     if (!ctx) return;
     const v = Math.min(1, speed / 1500), t = ctx.currentTime;
-    slideGain.gain.setTargetAtTime(v * 0.2, t, 0.05);
+    slideGain.gain.setTargetAtTime(v * 0.2 * FEEL[coin].slide, t, 0.05);
     slideFilter.frequency.setTargetAtTime(260 + v * 300, t, 0.05);
   },
-  press() { if (ready()) burst(900, 0.15, 0.03); },
-  flick(speed) { if (ready()) { burst(2600, 0.1 + speed / 9000, 0.05); ping(2300, 0.03, 0.12); } },
+  press() { if (ready()) { burst(900, 0.15, 0.03); extra(1900, 0.02, 0.05); } },
+  sample() { if (ready()) { voice(2300, 0.13, 0.3); voice(2300, 0.05, 0.2, 0.13); } }, // when it's picked
+  flick(speed) { if (ready()) { burst(2600, 0.1 + speed / 9000, 0.05); voice(2300, coin === 'gold' ? 0.03 : 0.05, 0.12); } },
   catch(quality, streak) {
     if (!ready()) return;
     tone(190, 0.5, 0.09, 0, 80);
-    burst(1400, 0.35, 0.035);
+    burst(1400, 0.35 * (0.4 + 0.6 * FEEL[coin].ring), 0.035);
+    extra(2000, 0.06, 0.1);
     if (quality === 'perfect') {
       // Climbs one octave with the streak, then rocks between the top notes instead of getting shrill.
       const scale = [0, 2, 4, 7, 9, 12], i = streak - 1;
@@ -91,16 +123,19 @@ export const play = {
   clink(kind, hit) {
     if (!ready()) return;
     const g = Math.min(0.3, 0.05 + hit / 3000);
-    if (kind === 'coin') ping(2700, g, 0.35);
-    else if (kind === 'rim') { tone(240, g * 1.2, 0.06, 0, 140); ping(1300, g * 0.3, 0.1); }
-    else if (kind === 'rail') ping(1500, g, 0.25);
-    else if (kind === 'straw') { tone(420, g, 0.07, 0, 260); burst(1200, g * 0.8, 0.03); }
-    else { ping(1850, g, 0.16); burst(3000, g, 0.02); }
+    const ring = g * FEEL[coin].ring;
+    if (kind === 'coin') voice(2700, g, 0.35);
+    else if (kind === 'rim') { tone(240, g * 1.2, 0.06, 0, 140); voice(1300, g * 0.3, 0.1); }
+    else if (kind === 'rail') { ping(1500, ring, 0.25); extra(2000, g * 0.5, 0.12); }
+    else if (kind === 'straw') { tone(420, g, 0.07, 0, 260); burst(1200, g * 0.8, 0.03); extra(1700, g * 0.35, 0.06); }
+    else { ping(1850, ring, 0.16); burst(3000, ring, 0.02); extra(2100, g * 0.6, 0.12); }
   },
   floor() {
     if (!ready()) return;
-    let t = 0.3, gap = 0.19;
-    for (let i = 0; i < 9; i++) { ping(2050 + (i % 2) * 140, 0.13 * 0.8 ** i, 0.2, t); t += gap; gap *= 0.74; }
+    const { bounces, gap: first } = FEEL[coin];
+    let t = 0.3, gap = first;
+    for (let i = 0; i < bounces; i++) { voice(2050 + (i % 2) * 140, 0.13 * 0.8 ** i, 0.2, t); t += gap; gap *= 0.74; }
+    if (coin === 'cookie') for (let i = 0; i < 12; i++) burst(500 + Math.random() * 900, 0.22 * 0.88 ** i, 0.02, 0.32 + i * 0.03 + Math.random() * 0.02); // it crumbles
   },
   crack() { if (ready()) { burst(2200, 0.35, 0.05); burst(1300, 0.2, 0.08, 0.03); } },
   shatter() { if (ready()) { burst(1800, 0.5, 0.16); for (let i = 0; i < 6; i++) ping(1100 + Math.random() * 900, 0.05, 0.18, 0.02 + i * 0.035); } },

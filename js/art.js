@@ -186,22 +186,30 @@ export const drawPatch = (g, p, grow = 1) => { if (grow > 0) thing(g, 'stain', p
 export function drawObstacle(g, o, pop = 1, x = o.x, y = o.y) {
   if (pop < 0.05) return; // too small to see
   const r = o.r * pop;
-  if (o.kind === 'straw') drawStraw(g, x, y, o.len, o.r, pop);
+  if (o.kind === 'straw') drawStraw(g, x, y, o.len, o.r, pop, o.turn);
   else thing(g, o.cracked ? 'cracked' : o.kind, x, y, r);
 }
 
-// Lying along the table, reaching `len` each way from the middle. The picture shows a long one: its two ends are drawn
+// Reaching `len` each way from the middle. The picture shows a long one: its two ends are drawn
 // and as many whole stripes as needed are left out between them. Each length is put together once.
 const straws = new Map();
-function drawStraw(g, x, y, len, r, pop) {
+function drawStraw(g, x, y, len, r, pop, turn = 0) {
+  g.save();
+  g.translate(x, y);
+  g.rotate(turn);
+  levelStraw(g, len, r, pop);
+  g.restore();
+}
+
+function levelStraw(g, len, r, pop) {
   const L = len + r;
-  if (!there('bars')) { g.fillStyle = '#d5473d'; g.beginPath(); g.roundRect(x - L * pop, y - r * pop, L * 2 * pop, r * 2 * pop, r * pop); g.fill(); return; }
-  const k = r / 12, w = L * 2 * 1.1, h = 80 * k, scale = g.getTransform().a, key = `${len} ${r} ${scale}`;
+  if (!there('bars')) { g.fillStyle = '#d5473d'; g.beginPath(); g.roundRect(-L * pop, -r * pop, L * 2 * pop, r * 2 * pop, r * pop); g.fill(); return; }
+  const k = r / 12, w = L * 2 * 1.1, h = 80 * k, { a, b } = g.getTransform(), scale = Math.round(Math.hypot(a, b) * 100) / 100, key = `${len} ${r} ${scale}`;
   if (!straws.has(key)) {
     if (straws.size > 11) straws.clear();
     straws.set(key, makeStraw(L, k, w, h, scale));
   }
-  g.drawImage(straws.get(key), x - (w / 2) * pop, y - (h / 2) * pop, w * pop, h * pop);
+  g.drawImage(straws.get(key), -(w / 2) * pop, -(h / 2) * pop, w * pop, h * pop);
 }
 
 function makeStraw(L, k, w, h, scale) {
