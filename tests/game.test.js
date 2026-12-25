@@ -5,6 +5,7 @@ import { World } from '../js/physics.js';
 import { Match } from '../js/match.js';
 import { JUGGLE, LEVELS, RALLY, dryLane } from '../js/levels.js';
 import { SKINS, find, howTo } from '../js/skins.js';
+import { drawObstacle } from '../js/art.js';
 import { Bot, speedFor, straight } from '../js/bot.js';
 
 const SCREENS = { phone: [794, 366], 'small phone': [550, 302], tablet: [1006, 704] };
@@ -376,4 +377,17 @@ test('everything the installed game needs is saved for offline play', () => {
   const root = new URL('../', import.meta.url), saved = readFileSync(new URL('sw.js', root), 'utf8').match(/'[^']+\.\w+'/g).map((s) => s.slice(1, -1));
   for (const f of saved) assert.ok(existsSync(new URL(f, root)), f);
   for (const dir of ['js', 'img']) for (const f of readdirSync(new URL(dir, root))) assert.ok(saved.includes(`${dir}/${f}`), f);
+});
+
+test('things can be drawn at every size while they grow in', () => {
+  const g = new Proxy({}, {
+    get: (_, name) => (...args) => {
+      if (name === 'arc') assert.ok(args[2] >= 0, `radius ${args[2]}`);
+      return { addColorStop() {} };
+    },
+    set: () => true,
+  });
+  for (const kind of ['salt', 'pepper', 'cup', 'saucer', 'plate', 'straw']) for (let pop = 0; pop <= 1; pop += 0.01) {
+    drawObstacle(g, { kind, x: 0, y: 0, r: 20, len: 90, cracked: true }, pop);
+  }
 });

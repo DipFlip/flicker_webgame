@@ -28,7 +28,8 @@ setMuted(!!store.muted);
 let screen = 'menu', level = DEMO, world, match, bot;
 let view = { w: 0, h: 0, dpr: 1 }, box = { x: 0, y: 0, w: 1, h: 1 };
 let diner; // the start screen's room
-let napkin = 0; // how far it is faded in
+let napkin = 0, rails = 0; // how far they are faded in
+let moved = new Map(); // things on the table now -> the ones they replace from the last pass
 let room, coinArt, sceneAt = 0;
 let effects = [];
 let leaving = { obstacles: [], patches: [] }; // the previous table, on its way out
@@ -155,8 +156,7 @@ function layout() {
 
 function redraw() {
   if (!world) return;
-  if (screen !== 'menu') room = art.drawRoom(view.w, view.h, view.dpr, box, world.rails, skin('table'));
-  if (room) room.rails = world.rails;
+  if (screen !== 'menu') room = art.drawRoom(view.w, view.h, view.dpr, box, skin('table'));
   if (screen === 'menu') diner.build(world, skin('table'), skin('board'));
   const coin = skin('coin');
   if (coinArt?.R !== world.R || coinArt.dpr !== view.dpr || coinArt.id !== coin.id) {
@@ -181,6 +181,7 @@ function start(next, note = '', view = 'home') {
 function deal() {
   effects = [];
   leaving = current = { obstacles: [], patches: [] };
+  moved = new Map();
   shown = {};
   match = null;
   world = new World(box.w, box.h, onWorld);
@@ -291,13 +292,27 @@ function onWorld(type, e) {
   else if (type === 'nohands') say('Hands on the mats');
 }
 
+// Things of the same kind glide to their new places, each from the nearest old one. Only the rest come and go.
+function pairUp() {
+  moved = new Map();
+  const old = new Set(leaving.obstacles);
+  for (const o of current.obstacles) {
+    let best = old.has(o) ? o : null, near = Infinity;
+    if (!best) for (const q of old) {
+      const d = Math.hypot(q.x - o.x, q.y - o.y);
+      if (q.kind === o.kind && roams(q) === roams(o) && !current.obstacles.includes(q) && d < near) { best = q; near = d; }
+    }
+    if (best) { moved.set(o, best); old.delete(best); }
+  }
+}
+
 function onMatch(type, e) {
   if (type === 'scene') {
     if (world) {
       leaving = { obstacles: current.obstacles, patches: current.patches };
       current = { obstacles: e.obstacles ?? [], patches: e.patches ?? [] };
       sceneAt = world.time;
-      if (screen !== 'menu' && room && room.rails !== world.rails) redraw();
+      pairUp();
       if (e.spilled && inPlay()) { play.splash(); spark(e.spilled.x, e.spilled.y, '#5b2f16', 16); }
     }
     return;
@@ -394,13 +409,14 @@ function draw() {
   const board = skin('board');
   const falling = world.coins.filter((c) => c.state === 'fall');
 
+  rails = Math.max(0, Math.min(1, rails + (world.rails ? 0.1 : -0.1)));
+  if (rails) art.drawRails(g, world.W, world.H, rails);
   for (const side of ['L', 'R']) {
     const m = world.mat(side), was = shown[side] ??= { ...m };
     for (const k in m) was[k] += (m[k] - was[k]) * 0.2;
     art.drawMat(g, was, board);
   }
   // Things already on the table glide to their new places; others grow in or shrink away.
-  const same = (list, o, i) => list[i]?.kind === o.kind && roams(list[i]) === roams(o);
   const glide = Math.min(1, age / 0.35), ease = glide * glide * (3 - 2 * glide);
   if (glide < 1) leaving.patches.forEach((p) => { if (!world.patches.includes(p)) art.drawPatch(g, p, 1 - ease); });
   world.patches.forEach((p) => art.drawPatch(g, p, leaving.patches.includes(p) ? 1 : ease));
@@ -417,9 +433,11 @@ function draw() {
     const k = Math.min(1, c.fall / 0.5);
     art.drawCoin(g, coinArt, c, 0, 1 - k * 0.55, c.fall < 0.5 ? 1 : Math.max(0, 1 - (c.fall - 0.5) * 4));
   }
-  if (glide < 1) leaving.obstacles.forEach((o, i) => { if (!same(world.obstacles, o, i)) art.drawObstacle(g, o, 1 - ease); });
-  world.obstacles.forEach((o, i) => {
-    const was = same(leaving.obstacles, o, i) && leaving.obstacles[i];
+  const kept = new Set(moved.values());
+  if (glide < 1) for (const o of leaving.obstacles) if (!kept.has(o)) art.drawObstacle(g, o, 1 - ease);
+  world.obstacles.forEach((o) => {
+    const was = moved.get(o);
+    if (was && was !== o && was.r !== o.r && glide < 1) o = { ...o, r: was.r + (o.r - was.r) * ease };
     art.drawObstacle(g, o, was ? 1 : bounce, ...(was && !roams(o) ? [was.x + (o.x - was.x) * ease, was.y + (o.y - was.y) * ease] : [o.x, o.y]));
   });
   // The napkin is laid once and stays until the table changes.

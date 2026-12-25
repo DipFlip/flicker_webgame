@@ -16,7 +16,7 @@ function bitmap(w, h, dpr, draw) {
 const circle = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, TAU); };
 
 // Floor and table. `box` is the table rectangle on screen.
-export function drawRoom(vw, vh, dpr, box, rails, table) {
+export function drawRoom(vw, vh, dpr, box, table) {
   return bitmap(vw, vh, dpr, (g) => {
     const tile = 46;
     for (let y = 0; y * tile < vh; y++) for (let x = 0; x * tile < vw; x++) {
@@ -37,14 +37,20 @@ export function drawRoom(vw, vh, dpr, box, rails, table) {
     g.save();
     g.beginPath(); g.roundRect(x, y, w, h, 12); g.clip();
     g.save(); g.translate(x, y); table.paint(g, w, h); g.restore();
-    if (rails) for (const ry of [y, y + h - 7]) {
-      const r = g.createLinearGradient(0, ry, 0, ry + 7);
-      r.addColorStop(0, '#fff'); r.addColorStop(0.5, '#75898d'); r.addColorStop(1, '#dfe8e9');
-      g.fillStyle = r;
-      g.fillRect(x, ry, w, 7);
-    }
     g.restore();
   });
+}
+
+// Metal rails along both long sides.
+export function drawRails(g, w, h, alpha) {
+  g.globalAlpha = alpha;
+  for (const y of [0, h - 7]) {
+    const r = g.createLinearGradient(0, y, 0, y + 7);
+    r.addColorStop(0, '#fff'); r.addColorStop(0.5, '#75898d'); r.addColorStop(1, '#dfe8e9');
+    g.fillStyle = r;
+    g.beginPath(); g.roundRect(4, y, w - 8, 7, 3); g.fill();
+  }
+  g.globalAlpha = 1;
 }
 
 // `m` is a mat's rectangle {x0, x1, y0, y1}.
@@ -130,6 +136,7 @@ export function drawPatch(g, p, grow = 1) {
 }
 
 export function drawObstacle(g, o, pop = 1, x = o.x, y = o.y) {
+  if (pop < 0.05) return; // too small to see, and its outlines would have negative sizes
   const r = o.r * pop;
   g.save();
   g.translate(x, y);

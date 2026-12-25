@@ -36,6 +36,13 @@ for f in glob.glob(OUT + 'shadow-*.png'): # the catcher darkens everything a lit
     a = np.asarray(Image.open(f).getchannel('A')).astype(float); base = np.percentile(a, 30)
     a = np.clip((a - base - 4) / (255 - base) * 255, 0, 255) * np.asarray(fade(a.shape[::-1], 14)) / 255
     s = Image.new('RGBA', a.shape[::-1], (8, 9, 18, 0)); s.putalpha(Image.fromarray(a.astype('uint8'))); s.save(IMG + os.path.basename(f)[:-3] + 'webp', quality=80, method=6)
+# the purse: every picture keeps its place in the 1600 by 900 stage, cropped to the same box
+stage = Image.open(OUT + 'purse-stage.png').convert('RGB'); bloom(stage, .2).save(IMG + 'purse-stage.webp', quality=80, method=6)
+BOX = (448, 340, 1152, 882)
+for n in '012': Image.open(f'{OUT}purse-{n}.png').crop(BOX).save(f'{IMG}purse-{n}.webp', quality=88, method=6)
+a = np.asarray(Image.open(OUT + 'purse-shadow.png').getchannel('A').crop([v // 2 for v in BOX])).astype(float); base = np.percentile(a, 40)
+a = np.clip((a - base - 6) / (255 - base) * 255, 0, 255) * np.asarray(fade(a.shape[::-1], 20)) / 255
+s = Image.new('RGBA', a.shape[::-1], (6, 14, 14, 0)); s.putalpha(Image.fromarray(a.astype('uint8'))); s.save(IMG + 'purse-shadow.webp', quality=80, method=6)
 icon = bloom(Image.open(OUT + 'icon.png').convert('RGB'), .12)
 for n in (180, 192, 512): icon.resize((n, n), Image.LANCZOS).save(f'{GAME}/icon-{n}.png', optimize=True)
 

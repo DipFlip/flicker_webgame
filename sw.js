@@ -7,6 +7,7 @@ const FILES = [
   'js/art.js', 'js/audio.js', 'js/bot.js', 'js/levels.js',
   'js/main.js', 'js/match.js', 'js/physics.js', 'js/purse.js',
   'js/room.js', 'js/skins.js', 'js/swipe.js',
+  'img/purse-stage.webp', 'img/purse-shadow.webp', 'img/purse-0.webp', 'img/purse-1.webp', 'img/purse-2.webp',
   'img/room.webp', 'img/things.webp', 'img/hand-L-press.webp', 'img/hand-L-hover.webp',
   'img/hand-R-press.webp', 'img/hand-R-hover.webp', 'img/shadow-L-press.webp', 'img/shadow-L-hover.webp',
   'img/shadow-R-press.webp', 'img/shadow-R-hover.webp', 'img/coin-gold.webp', 'img/coin-copper.webp',

@@ -1,6 +1,7 @@
 """Builds the diner in Blender and renders the layers the game puts together.
 usage: scene.py <layer> <out.png> <pixels per unit> <samples>
-layers: all, room, things, hand:L-press, shadow:L-press (L or R, press or hover), coin:<skin>, icon
+layers: all, room, things, hand:L-press, shadow:L-press (L or R, press or hover), coin:<skin>, icon,
+        stage (behind the purse), purse:<0 shut to 1 open>, purseshadow:<same>
 ZOOM=x,y,z,reach looks closely at one spot of the table.
 Table units as in js/room.js: x along the table, y towards the player, z up; 100 units = 1 Blender unit.
 """
@@ -459,6 +460,51 @@ def build_coin(name, R=22):
             if r > R * .0095: a = math.atan2(v.co.y, v.co.x); f = 1 + .035 * math.cos(21 * a); v.co.x *= f; v.co.y *= f
 
 
+# ---- the purse that new skins come out of. opened: 0 shut, 1 wide open
+def build_purse(opened, x0=W / 2, y0=70, yaw=.2):
+    g = 'purse'; base, half = 92, 66; phi = math.radians(3 + 52 * opened)
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    Q = lambda x, y, z: P(x0 + x * ca - y * sa, y0 + x * sa + y * ca, z)
+    arch = lambda x: 34 * max(0, 1 - abs(x / half) ** 3.2) ** .5
+    leather = mat('leather', '#b3161a', .42, coat=.18, bump=(30, .2, 7))
+    lining = mat('lining', '#e2a33a', .4, bump=(9, .2, 4)); gold = mat('brass', (.9, .6, .2), .16, 1)
+    wide = curve([(0, 0), (30, 1), (62, 8), (86, 30), (88, 54), (76, 76), (half, 96)], 8); deep = curve([(0, 0), (20, 1), (40, 8), (52, 30), (49, 54), (32, 76), (16, 96)], 8)
+    def skin(inset):
+        verts, faces, N = [], [], 220
+        for j, ((w, h), (d, _)) in enumerate(zip(wide, deep)):
+            v = h / 96; t = max(0, (v - .45) / .55); t = t * t * (3 - 2 * t)
+            for i in range(N):
+                a = 2 * math.pi * i / N; c, s = math.cos(a), math.sin(a); side = 1 if s >= 0 else -1
+                sx = abs(c) ** .82 * (1 if c >= 0 else -1); sy = abs(s) ** .82 * side
+                pleat = (.5 - .5 * math.cos(a * 26)) ** .7 * 5 * math.sin(math.pi * min(1, max(0, (v - .3) / .7))) * abs(s)
+                soft = 3 * noise.noise((c * 1.6, s * 1.6, v * 2.5)) * math.sin(math.pi * min(1, v))
+                x, y = (w - inset) * sx, (d - inset + soft - pleat) * sy
+                tx = (half - 1.5 - inset * .5) * sx; hh = arch(tx) - 1; ty, tz = side * (3 + hh * math.sin(phi) - inset * .3) * min(1, abs(s) * 6), base + hh * math.cos(phi)
+                verts.append(Q(x + (tx - x) * t, y + (ty - y) * t, (h * .96 + inset * (1 - v)) * (1 - t) + tz * t))
+        n = len(wide)
+        for j in range(n - 1):
+            for i in range(N): k = (i + 1) % N; faces.append((j * N + i, j * N + k, (j + 1) * N + k, (j + 1) * N + i))
+        return mesh_of(verts, faces)
+    add('pouch', skin(0), leather, g); add('lining', skin(2.2), lining, g)
+    pts = [-half + half * 2 * i / 28 for i in range(29)]
+    for k in (-1, 1):
+        def rim(x, up=0, out=0): h = arch(x) + up; return Q(x, k * (3.4 + h * math.sin(phi) + out), base + h * math.cos(phi)) * 100
+        for r_, up in ((3.6, 0), (1.5, -6)):
+            q = [rim(max(-half, min(half, x)), up if abs(x) < half - 4 else up * .3, 1.2 if up else 0) for x in pts]
+            tube([(p.x, -p.y, p.z) for p in q], r_, gold, g)
+        p = rim(k * 7, 7, -k * 0); o = lathe(0, 0, curve([(0, -8.5), (5, -7), (8.5, 0), (5, 7), (0, 8.5)]), gold, g); o.location = p / 100
+        p = rim(k * 7, 1); o = lathe(0, 0, [(0, -5), (3, -5), (2.6, 5), (0, 5)], gold, g); o.location = p / 100
+    for x in (-half, half): o = lathe(0, 0, curve([(0, -5.5), (5, -4), (6, 0), (5, 4), (0, 5.5)]), gold, g); o.location = Q(x, 0, base)
+    if opened > .3:
+        for i in range(26):
+            build_coin(('gold', 'gold', 'silver', 'copper')[i % 4], 15); o = GROUP['coin'].pop(); GROUP[g].append(o)
+            a = rnd.uniform(0, 6.28); q = rnd.random() ** .5; o.location = Q(46 * q * math.cos(a), 17 * q * math.sin(a), 82 + 11 * (1 - q) + i * .25)
+            o.rotation_euler = (rnd.uniform(-.7, .7), rnd.uniform(-.6, .6), rnd.uniform(0, 6))
+        GROUP[g].append(light('POINT', (x0, y0 - 2, 122), 1.5 * opened, (1, .72, .3), .12))
+    e = bpy.data.objects.new('e', None); col.objects.link(e); k = .66; e.scale = (k, k, k); e.location = P(x0, y0) * (1 - k)
+    for o in GROUP[g]: o.parent = e
+
+
 # ---- light and camera
 def light(kind, loc, energy, color, size, target=None, **kw):
     d = bpy.data.lights.new('l', kind); d.energy = energy; d.color = color
@@ -531,6 +577,23 @@ elif kind == 'coin':
     for o in GROUP['coin']: o.location = P(W / 2, H / 2, 0)
     camera((W / 2, H / 2, 0), (30, 30, 30, 24), 0, 0); sc.render.film_transparent = True; sc.render.image_settings.color_mode = 'RGBA'
     for g in ('room', 'lamp'): hide(g, visible_camera=False)
+
+if kind in ('stage', 'purse', 'purseshadow'): # the purse stands on the same table, seen from a seat
+    build_room(); build_bench(); build_table(); build_things(); hide('mats', hide_render=True)
+    for o in GROUP['things']:
+        if o.name.startswith('sheet') and max((o.matrix_world @ Vector(b)).y for b in o.bound_box) < -2: o.hide_render = True
+    m = bpy.data.materials['top']; b = next(x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED'); b.inputs['Base Color'].default_value = (.12, .42, .34, 1)
+    light('AREA', (90, 330, 330), 70, (1, .85, .68), 1.4, (310, 70, 50)); light('AREA', (560, 20, 220), 35, (1, .45, .35), .8, (310, 70, 70))
+    cam = bpy.data.cameras.new('c'); cam.lens = 62; cam.clip_end = 200; o = bpy.data.objects.new('c', cam); col.objects.link(o); sc.camera = o
+    eye, aim = P(310, 640, 400), P(310, 40, 66); o.location = eye; o.rotation_euler = (aim - eye).to_track_quat('-Z', 'Y').to_euler()
+    sc.render.resolution_x, sc.render.resolution_y = round(1600 * ppu), round(900 * ppu)
+    if kind == 'stage': cam.dof.use_dof = True; cam.dof.focus_distance = (P(310, 70, 60) - eye).length; cam.dof.aperture_fstop = .35
+    else:
+        build_purse(float(arg)); sc.render.film_transparent = True; sc.render.image_settings.color_mode = 'RGBA'
+        R = sc.render; R.use_border = True; R.border_min_x, R.border_max_x, R.border_min_y, R.border_max_y = .28, .72, .02, .78
+        for g in ('room', 'table', 'things'): hide(g, visible_camera=False)
+        if kind == 'purseshadow':
+            hide('purse', visible_camera=False); box(-900, 1500, -300, 900, -3, .2, mat('catch', (.8, .8, .8), .9), 'catch'); hide('catch', is_shadow_catcher=True); hide('table', hide_render=True); hide('things', hide_render=True)
 
 for o in col.objects:
     if o.type == 'MESH' and o.data.materials and o.data.materials[0].name == 'glass': o.visible_shadow = False # let light into the glass
