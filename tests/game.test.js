@@ -125,7 +125,7 @@ for (const [name, size] of Object.entries(SCREENS)) {
 
   test(`every rally table can be passed (${name})`, () => {
     for (let stage = 0; stage <= RALLY.tables * 2; stage++) {
-      const level = { ...RALLY, need: RALLY.stage, holdTime: () => 9, scene: (w, n, to, prev) => RALLY.scene(w, stage * RALLY.stage + n, to, prev) };
+      const level = { ...RALLY, need: RALLY.stage, scene: (w, n, to, prev) => RALLY.scene(w, stage * RALLY.stage + n, to, prev) };
       const logs = [];
       while (logs.length < 10 && !logs.at(-1)?.includes('finish')) logs.push(play(level, size, { aim: search, pause: 0 }).log);
       assert.ok(logs.at(-1).includes('finish'), `stage ${stage}: ${logs.join(' | ')}`);
@@ -133,11 +133,12 @@ for (const [name, size] of Object.entries(SCREENS)) {
   });
 }
 
-test('a coin nobody touches in a rally runs out of time', () => {
-  const { match } = play(RALLY, SCREENS.phone, { pause: 99 }, 5);
-  assert.ok(!match.over, 'no clock on a fresh coin');
-  const late = play(RALLY, SCREENS.phone, { aim: (w, c, s, m) => (m.n ? null : straight(w, c, s)) }, 60);
-  assert.ok(late.log.includes('Too slow'));
+test('a caught coin can be held forever in the main game, but not while juggling', () => {
+  const holdOn = { aim: (w, c, s, m) => (m.n ? null : straight(w, c, s)) };
+  const calm = play(RALLY, SCREENS.phone, holdOn, 60);
+  assert.ok(calm.match.n === 1 && !calm.match.over);
+  assert.equal(calm.match.clock(calm.world.coins[0]), null);
+  assert.ok(play(JUGGLE, SCREENS.phone, holdOn, 60).log.includes('Too slow'));
 });
 
 test('holding still and lifting leaves the coin where it is', () => {
@@ -274,7 +275,7 @@ test('one miss ends the attempt', () => {
 });
 
 test('a coin that stops before it is caught breaks the combo but not the run', () => {
-  const calm = { ...RALLY, holdTime: () => 9, scene: () => ({}) };
+  const calm = { ...RALLY, scene: () => ({}) };
   let match;
   const log = [], world = new World(...SCREENS.phone, (t, e) => match?.handle(t, e));
   match = new Match(world, calm, (type) => log.push(type));

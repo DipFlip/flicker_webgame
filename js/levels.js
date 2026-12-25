@@ -270,7 +270,7 @@ export const LEVELS = [
   },
 ];
 
-// Endless mode: every few passes the table changes, and the time to hold the coin shrinks.
+// Endless mode: every few passes the table changes. No hurry: a coin can be held for as long as you like.
 // The first round of tables mixes small mats in with some of them, later rounds with all of them.
 const STAGE = 3;
 const TABLES = [
@@ -298,7 +298,6 @@ export const JUGGLE = {
 
 export const RALLY = {
   id: 'rally', name: 'Rally', need: Infinity, rally: true, stage: STAGE, tables: TABLES.length,
-  holdTime: (n) => Math.max(1.3, 4 - n * 0.09),
   scene: (w, n, to, prev) => {
     const stage = Math.floor(n / STAGE);
     if (stage === 0) return {};

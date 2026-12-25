@@ -43,10 +43,10 @@ export class Match {
     return this.startedAt === null ? 0 : (this.endedAt ?? this.world.time) - this.startedAt;
   }
 
-  // Time left to hold on to a caught coin in a rally, as 1..0, or null when there is no clock.
+  // Time left to hold on to a caught coin where the level limits it (holdTime), as 1..0, or null when there is no clock.
   // A fresh coin has none, so the game can be left alone.
   clock(c) {
-    if (!this.level.rally || !c.waitFrom || this.over) return null;
+    if (!this.level.holdTime || !c.waitFrom || this.over) return null;
     if (c.state !== 'held' && c.state !== 'idle') return null;
     return Math.max(0, 1 - (this.world.time - c.waitFrom) / this.level.holdTime(this.n));
   }
@@ -113,7 +113,7 @@ export class Match {
   }
 
   update() {
-    if (this.over || !this.level.rally) return;
+    if (this.over || !this.level.holdTime) return;
     for (const c of this.world.coins) {
       if (this.clock(c) !== 0) continue;
       if (c.held) c.held.coin = null;
