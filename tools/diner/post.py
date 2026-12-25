@@ -76,7 +76,30 @@ def white(im): # the card is multiplied with the chosen design, so its middle ha
 play('things', 'under', (5, 2)); play('bars', 'under'); play('napkin', 'under'); play('rail', None); play('floor', None, cut=lambda i: i.convert('RGB').resize((480, 480), Image.LANCZOS), quality=80)
 play('table', None, cut=hollow); play('card', 'apart', cut=white)
 for c in ('gold', 'copper', 'silver', 'cap', 'chip', 'cookie'): play('coin-' + c, None)
-icon = bloom(Image.open(OUT + 'icon.png').convert('RGB'), .12)
+
+
+def make_icon(): # the coin shoots up from the bottom left, over a checkered floor
+    floor, shadow, coin = (rich(Image.open(f'{OUT}icon-{p}.png').convert('RGBA'), 1.3, 1.16) for p in ('floor', 'shadow', 'coin')); n = floor.width
+    im = Image.blend(floor, shadow, .5); way = np.array([-.74, .67]) # half the shadow
+    # what the coin smears behind it, brightest right at the coin
+    m = n // 4; small = np.asarray(coin.resize((m, m), Image.LANCZOS)).astype(float) / 255; small[..., :3] *= small[..., 3:]; blur = np.zeros_like(small); steps = 110
+    for i in range(steps):
+        t = i / steps; dx, dy = (way * t * m * .62).round().astype(int); size = max(2, round(m * (1 - .55 * t))); c = np.array([.58, .42]) * m
+        layer = Image.fromarray((small * 255).astype('uint8')).resize((size, size), Image.BILINEAR); big = Image.new('RGBA', (m, m)); big.paste(layer, tuple((c + (dx, dy) - c * size / m).round().astype(int))); a = np.asarray(big).astype(float) / 255 * .05 * (1 - t) ** 1.2
+        blur = a + blur * (1 - a[..., 3:])
+    rgb = blur[..., :3] / np.maximum(blur[..., 3:], 1e-4); trail = Image.fromarray((np.clip(np.concatenate([rgb * 1.12, blur[..., 3:] * 1.1], 2), 0, 1) * 255).astype('uint8')).resize((n, n), Image.BICUBIC)
+    im.alpha_composite(trail)
+    # a few crisp streaks
+    side = np.array([way[1], -way[0]]); z = 2; lines = Image.new('RGBA', (n * z, n * z), (255, 250, 236, 0)); d = ImageDraw.Draw(lines)
+    for off, start, length, wide in ((-.2, .27, .36, .013), (-.07, .36, .42, .02), (.08, .35, .3, .013), (.19, .29, .42, .017)):
+        for i in range(60): # thin and faint at the far end
+            t = i / 60; a, b = (np.array([.58, .42]) + side * off + way * (start + length * u) for u in (t, t + 1 / 50)); w = wide * (1 - t) ** .7 / 2; q = [a - side * w, a + side * w, b + side * w, b - side * w]
+            d.polygon([tuple(v * n * z) for v in q], fill=(255, 250, 236, round(235 * (1 - t) ** .8)))
+        a = np.array([.58, .42]) + side * off + way * start; w = wide / 2; d.ellipse([*((a - w) * n * z), *((a + w) * n * z)], fill=(255, 250, 236, 235))
+    im.alpha_composite(lines.resize((n, n), Image.LANCZOS)); im.alpha_composite(coin); return im.convert('RGB')
+
+
+icon = make_icon()
 for n in (180, 192, 512): icon.resize((n, n), Image.LANCZOS).save(f'{GAME}/icon-{n}.png', optimize=True)
 
 # launch screens: the coin on dusk, one for each iPhone screen

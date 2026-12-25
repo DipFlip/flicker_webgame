@@ -7,7 +7,7 @@ mkdir -p out
 python textures.py
 node coins.cjs
 r() { python scene.py "$1" "out/$2.png" "$3" "$4"; }
-r icon icon 10.24 128
+for p in floor shadow coin; do r icon:$p icon-$p 10.24 96; done
 for c in gold copper silver cap chip cookie; do r "coin:$c" "coin-$c" 3 96; done
 r coin:gold coin-gold-big 9 128
 for s in L R; do for p in press hover; do r "hand:$s-$p" "hand-$s-$p" 1.6 96; r "shadow:$s-$p" "shadow-$s-$p" .7 64; done; done

@@ -1,6 +1,6 @@
 """Builds the diner in Blender and renders the layers the game puts together.
 usage: scene.py <layer> <out.png> <pixels per unit> <samples>
-layers: all, room, things, hand:L-press, shadow:L-press (L or R, press or hover), coin:<skin>, icon, icon:<1 to 4>, reward:<coin-gold, table-mint, board-paper and so on>,
+layers: all, room, things, hand:L-press, shadow:L-press (L or R, press or hover), coin:<skin>, icon:<floor, shadow or coin>, reward:<coin-gold, table-mint, board-paper and so on>,
         stage (behind the purse), purse:<0 shut to 1 open>, purseshadow:<same>,
         play:<things, bars, rail, napkin, card, floor, table or coin-gold and so on>, playshadow:<same> for the game itself
 ZOOM=x,y,z,reach looks closely at one spot of the table.
@@ -732,39 +732,18 @@ def build_reward(what):
     return 168, 120 / math.cos(TILT)
 
 
-def build_icon(n):
-    """The four suggestions for the app's icon, 100 units across."""
+def build_icon(part):
+    """The app's icon, 100 units across, in parts for post.py: the bare floor, the coin's shadow on it, and the coin."""
     global TILT
-    g = 'icon'; h = 100
-    def table(image, k): # a table top with one of the game's designs, k units to a repeat
-        me = mesh_of([P(-300, -300), P(400, -300), P(400, 400), P(-300, 400)], [(3, 2, 1, 0)]); lay = me.uv_layers.new(name='uv')
-        for lp in me.loops: c = me.vertices[lp.vertex_index].co; lay.data[lp.index].uv = (c.x * 100 / k, c.y * 100 / k)
-        add('table', me, mat('table', rough=.4, coat=.25, image=image), g, False)
-    def coin(x, y, z, R, turn=0, lean=(0, 0)):
-        build_coin('gold'); GROUP['c'] = GROUP.pop('coin'); group_at('c', x, y, R / 22, turn); e = GROUP['c'][0].parent; e.location.z = z / 100; e.rotation_mode = 'ZXY'; e.rotation_euler = (lean[0], lean[1], turn); GROUP.pop('c')
-    if n == '1': # two fingers and the coin
-        TILT = .5; h = 100 / math.cos(TILT); table('table-mint.png', 190); coin(50, h * .42, 0, 27, .12)
-        for side, x, a in (('L', 22, -.72), ('R', 78, .72)):
-            build_hand(side, True); e = bpy.data.objects.new('e', None); col.objects.link(e)
-            for o in GROUP.pop('hand'): o.parent = e
-            e.location = P(x, h * .56, 1); e.rotation_euler = (0, 0, a); e.scale = (1.15,) * 3
-    elif n == '2': # tossed over the checkered floor
-        TILT = .75; h = 100 / math.cos(TILT)
-        a, b = mat('ta', '#c4231f', .22, coat=.5), mat('tb', '#f6ecd8', .22, coat=.5)
-        for i in range(-5, 10):
-            for j in range(-6, 12): box(i * 25 + .3, i * 25 + 24.7, j * 25 + .3, j * 25 + 24.7, -4, 0, a if (i + j) % 2 else b, g, .8)
-        box(-300, 400, -300, 400, -6, -2, mat('grout', '#3a1512', .9), g)
-        coin(47, h * .62, 34, 29, .3, (.42, -.34))
-    elif n == '3': # face on, in front of a sunburst
-        TILT = .12; h = 100 / math.cos(TILT); a, b = mat('ra', '#b91d1a', .35, coat=.4), mat('rb', '#f3e2bd', .4, coat=.3); box(-100, 200, -100, 200, -4, 0, a, g)
-        for i in range(12):
-            t, u = i / 12 * 6.28318 + .13, 6.28318 / 48; q = [(50, 50, 0)] + [(50 + 120 * math.cos(t + k * u), 50 + 120 * math.sin(t + k * u), 0) for k in (-1, 1)]
-            add('ray', mesh_of([P(x, y, 0) for x, y, _ in q] + [P(x, y, 2) for x, y, _ in q], [(3, 4, 5), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5)]), b, g, False)
-        coin(50, 50, 14, 36, 0, (-.36, .1))
-    else: # through between salt and pepper
-        TILT = .78; h = 100 / math.cos(TILT); table('table-gingham.png', 150)
-        for x, body, holes in ((21, '#f6f1e6', '#2a2a2c'), (79, '#26262a', '#e9e4d8')): k = 'sh' + holes; play_shaker(k, body, holes); group_at(k, x, h * .36, 1.5); GROUP.pop(k)
-        coin(50, h * .7, 0, 25, .12)
+    TILT = .12; g = 'icon'; k = 1 / math.cos(TILT); h = 100 * k; q = 20 # tiles are a little longer than wide, to look square from here
+    red, cream = mat('ta', '#c4231f', .3, coat=.35), mat('tb', '#f6ecd8', .3, coat=.35)
+    for i in range(-4, 9):
+        for j in range(-4, 9): box(i * q + .12, i * q + q - .12, (j * q + .12) * k, (j * q + q - .12) * k, -4, 0, cream if (i + j) % 2 else red, g, .35)
+    box(-300, 400, -300, 400, -6, -.5, mat('grout', '#8a2a22', .9), g)
+    if part != 'floor':
+        build_coin('gold'); group_at('coin', 58, 42 * k, 31 / 22); e = GROUP['coin'][0].parent; e.location.z = .1; e.rotation_euler = (-.36, .1, .06)
+        if part == 'shadow': hide('coin', visible_camera=False)
+        else: hide(g, visible_camera=False)
     return 100, h
 
 
@@ -879,14 +858,7 @@ if kind in ('stage', 'purse', 'purseshadow'): # the purse stands on the same tab
 
 for o in col.objects:
     if o.type == 'MESH' and o.data.materials and o.data.materials[0].name == 'glass': o.visible_shadow = False # let light into the glass
-if kind == 'icon' and not arg:
-    top = mat('laminate', '#5fc4a8', .55); box(-900, 900, -900, 900, -10, 0, top, 'icon')
-    pm = mat('board', '#fff6e4', .6); box(-900, -17, -900, 900, 0, .9, pm, 'icon'); box(-24, -20, -900, 900, .9, 1, mat('trim', '#d23c32', .5), 'icon')
-    build_coin('gold', 40); GROUP['coin'][0].location = P(5, 0, 1); GROUP['coin'][0].rotation_euler = (0, 0, TURN); GROUP['coin'][0].scale = (1, 1, 1.7)
-    for o in [o for o in col.objects if o.type == 'LIGHT']: bpy.data.objects.remove(o)
-    light('AREA', (-160, -160, 260), 70, (1, .9, .76), 1.2, (0, 0, 0)); light('AREA', (260, 120, 160), 22, (.6, .75, 1), 1.6, (0, 0, 0)); light('AREA', (0, -330, 120), 40, (1, .85, .7), 2.4, (0, 0, 0))
-    camera((4, 0, 0), (50, 50, 50, 50), 0, 0)
-if kind.startswith('play') or kind == 'reward' or (kind == 'icon' and arg): # play:things, play:bars, play:napkin, play:coin-gold, play:table; playshadow:<same>
+if kind.startswith('play') or kind == 'reward' or kind == 'icon': # play:things, play:bars, play:napkin, play:coin-gold, play:table; playshadow:<same>
     if kind == 'reward': size = build_reward(arg)
     elif kind == 'icon': size = build_icon(arg)
     elif arg.startswith('coin'):
