@@ -8,10 +8,15 @@ const LOOKBACK = 0.07;    // a press is judged against where the coin was up to 
 const FINGER_R = 17;
 const GRAB_SLACK = 22;    // a press this far outside the coin still counts
 export const MAT_GRIP = 2.4; // the paper mat slows an arriving coin this much more than the bare table
-const COFFEE_GRIP = 5;    // a stain stops a gentle pass, but a hard one gets through
+const COFFEE_GRIP = 6;    // a stain stops a gentle pass, but a hard one gets through
 const RIM_BOUNCE = 0.35;
 
+const CRACK = 60;         // a plate only cracks when it's hit at least this hard
+
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// Things that travel over the table by themselves.
+export const roams = (o) => !!(o.move || o.drift);
 
 export class World {
   constructor(W, H, emit = () => {}) {
@@ -48,6 +53,8 @@ export class World {
 
   // obstacles: circles {x,y,r,move?}, rails: bounce off top/bottom edges, patches: puddles {x,y,r},
   // mats: {L, R}, each {w, h, y} as shares of the table; a missing one is full size
+  // An obstacle is round, or with `len` a bar lying along the table that reaches this far each way.
+  // drift: it wanders at this speed, bouncing off the edges and its own kind; fragile: breaks on the second hit.
   // gate: {x}, where a pass has to be measured; move(t) gives an obstacle's {x, y}
   setScene({ obstacles = [], rails = false, patches = [], mats = {}, gate = null }) {
     this.crossX = gate?.x ?? null;
@@ -200,6 +207,7 @@ export class World {
       o.x = x;
       o.y = y;
     }
+    this.driftObstacles(h);
     for (const c of this.coins) {
       if (c.state === 'held') this.stepHeld(c, h);
       else if (c.state === 'fall') this.stepFall(c, h);
@@ -209,12 +217,33 @@ export class World {
       for (let j = i + 1; j < this.coins.length; j++) this.collideCoins(this.coins[i], this.coins[j]);
   }
 
+  driftObstacles(h) {
+    const all = this.obstacles.filter((o) => o.drift);
+    for (const o of all) {
+      o.x += o.vx * h;
+      o.y += o.vy * h;
+      if (o.x < o.r) o.vx = Math.abs(o.vx); else if (o.x > this.W - o.r) o.vx = -Math.abs(o.vx);
+      if (o.y < o.r) o.vy = Math.abs(o.vy); else if (o.y > this.H - o.r) o.vy = -Math.abs(o.vy);
+    }
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+      const a = all[i], b = all[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+      const nx = dx / d, ny = dy / d, vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+      if (d > a.r + b.r || vn >= 0) continue;
+      a.vx += vn * nx; a.vy += vn * ny;
+      b.vx -= vn * nx; b.vy -= vn * ny;
+      for (const o of [a, b]) { // every cup keeps its own pace
+        const v = Math.hypot(o.vx, o.vy) || 1;
+        o.vx *= o.drift / v; o.vy *= o.drift / v;
+      }
+    }
+  }
+
   stepHeld(c, h) {
     const f = c.held, k = 1 - Math.exp(-h * 60), m = this.mat(f.side);
     c.x += (clamp(f.x + f.gx, this.R, this.W - this.R) - c.x) * k;
     c.y += (clamp(f.y + f.gy, Math.max(this.R, m.y0), Math.min(this.H - this.R, m.y1)) - c.y) * k;
     // A cup wandering over the mat shoves the coin out from under the finger.
-    for (const o of this.obstacles) if (o.move && Math.hypot(c.x - o.x, c.y - o.y) < o.r + this.R) {
+    for (const o of this.obstacles) if (roams(o) && Math.hypot(c.x - o.x, c.y - o.y) < o.r + this.R) {
       f.coin = null;
       f.spent = true;
       Object.assign(c, { held: null, state: 'slide', from: f.side, vx: 0, vy: 0, since: this.time });
@@ -236,7 +265,7 @@ export class World {
   stepFree(c, h) {
     for (const f of this.fingers.values()) if (!f.coin && !f.spent) this.collideFinger(c, f);
 
-    if (c.state === 'idle') for (const o of this.obstacles) if (o.move) this.collideObstacle(c, o);
+    if (c.state === 'idle') for (const o of this.obstacles) if (roams(o)) this.collideObstacle(c, o);
     const v = Math.hypot(c.vx, c.vy);
     if (v > 0) {
       const side = this.sideOf(c.x, 0, c.y);
@@ -256,7 +285,7 @@ export class World {
       const mid = this.crossX ?? this.W / 2;
       if ((x0 - mid) * (c.x - mid) <= 0 && x0 !== c.x) c.crossY = c.y;
 
-      for (const o of this.obstacles) this.collideObstacle(c, o);
+      for (const o of [...this.obstacles]) this.collideObstacle(c, o);
       if (this.rails) this.collideRails(c);
       this.collideRim(c);
       if (c.state === 'slide' && v2 === 0) {
@@ -299,23 +328,35 @@ export class World {
   }
 
   collideObstacle(c, o) {
-    const dx = c.x - o.x, dy = c.y - o.y, d = Math.hypot(dx, dy) || 1, min = o.r + this.R;
+    const ox = o.len ? clamp(c.x, o.x - o.len, o.x + o.len) : o.x; // the nearest point of a bar
+    const dx = c.x - ox, dy = c.y - o.y, d = Math.hypot(dx, dy) || 1, min = o.r + this.R, roaming = roams(o);
     if (d >= min) return;
     const nx = dx / d, ny = dy / d;
-    c.x = o.x + nx * min;
+    c.x = ox + nx * min;
     c.y = o.y + ny * min;
-    if (o.move && !c.hop) { // never squeeze a coin off the table
+    if (roaming && !c.hop) { // never squeeze a coin off the table
       c.x = clamp(c.x, this.R, this.W - this.R);
       c.y = clamp(c.y, this.R, this.H - this.R);
     }
-    const vn = (c.vx - (o.move ? o.vx : 0)) * nx + (c.vy - (o.move ? o.vy : 0)) * ny;
+    const vn = (c.vx - (roaming ? o.vx : 0)) * nx + (c.vy - (roaming ? o.vy : 0)) * ny;
     if (vn >= 0) return;
-    c.vx -= 1.65 * vn * nx;
-    c.vy -= 1.65 * vn * ny;
+    if (o.fragile && o.cracked && -vn > CRACK) { // through it goes, a little slower
+      this.obstacles.splice(this.obstacles.indexOf(o), 1);
+      c.vx *= 0.8;
+      c.vy *= 0.8;
+      c.clinks++;
+      this.emit('shatter', { coin: c, obstacle: o, hit: -vn });
+      return;
+    }
+    // A plate gives a livelier bounce, so the coin makes it back for the second hit.
+    const spring = o.fragile ? 1.9 : 1.65;
+    c.vx -= spring * vn * nx;
+    c.vy -= spring * vn * ny;
+    if (o.fragile && -vn > CRACK) { o.cracked = true; this.emit('crack', { coin: c, obstacle: o }); }
     c.spin += (c.vx * -ny + c.vy * nx) * 0.02;
     c.clinks++;
     if (c.state === 'idle') { c.state = 'slide'; c.since = this.time; c.from ??= this.sideOf(c.x); }
-    this.emit('clink', { coin: c, hit: -vn, kind: o.kind, x: o.x + nx * o.r, y: o.y + ny * o.r, obstacle: o });
+    this.emit('clink', { coin: c, hit: -vn, kind: o.kind, x: ox + nx * o.r, y: o.y + ny * o.r, obstacle: o });
   }
 
   // A finger that is down but not on a coin is a soft bumper, or a bat when it moves.

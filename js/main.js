@@ -1,6 +1,6 @@
-import { World } from './physics.js';
+import { World, roams } from './physics.js';
 import { Match } from './match.js';
-import { LEVELS, RALLY } from './levels.js';
+import { LEVELS, JUGGLE, RALLY } from './levels.js';
 import { Bot } from './bot.js';
 import * as art from './art.js';
 import { Room } from './room.js';
@@ -11,6 +11,7 @@ import { play, buzz, unlock, setMuted } from './audio.js';
 const $ = (id) => document.getElementById(id);
 const canvas = $('table'), g = canvas.getContext('2d', { alpha: false });
 const upright = matchMedia('(orientation: portrait) and (pointer: coarse)'); // style.css has the same rule
+const waiting = () => upright.matches && screen !== 'menu'; // only playing needs it sideways
 const DEMO = { id: 'demo', need: Infinity, scene: () => ({}) };
 
 const store = (() => {
@@ -200,12 +201,17 @@ function show(view) {
   }
 }
 
-const leave = () => start(DEMO, '', level.rally ? 'home' : 'tests');
+function leave() {
+  globalThis.screen.orientation?.unlock?.();
+  start(DEMO, '', level.rally ? 'home' : 'tests');
+}
+// Rally and juggling each keep their own best.
+const bestOf = (l) => store[l === JUGGLE ? 'juggle' : 'score'] || 0;
 
 function hint() {
   let text = '';
   if (screen === 'play' && !match.over && !match.n) {
-    const c = world.coins[0], learning = level.id === 'first' || (level.rally && !store.score);
+    const c = world.coins[0], learning = level.id === 'first' || (level === RALLY && !store.score);
     if (lastRun && match.startedAt === null) text = lastRun;
     else if (!learning) text = match.startedAt === null ? level.goal ?? '' : '';
     else if (c?.state === 'slide' && c.from) text = 'Press it with your other finger';
@@ -252,12 +258,12 @@ function finished({ stars }) {
 
 // One miss and the table is laid again, ready to go.
 function failed() {
-  const round = match, best = store.score || 0;
+  const round = match, best = bestOf(level);
   setTimeout(() => {
     if (match !== round || screen === 'panel') return;
     if (level === DEMO) { deal(); return; }
     const { score } = round, points = `${score} ${score === 1 ? 'point' : 'points'}`;
-    if (level.rally && score > best) { store.score = score; store.save(); }
+    if (level.rally && score > best) { store[level === JUGGLE ? 'juggle' : 'score'] = score; store.save(); }
     const result = !level.rally || !score ? '' : score > best ? `${points}. Your best yet` : `${points}. Best is ${best}`;
     start(level, result);
     celebrate();
@@ -276,6 +282,8 @@ function onWorld(type, e) {
   else if (type === 'clink') { play.clink(e.kind, e.hit); if (e.hit > 100) spark(e.x, e.y, '#fff', 5); }
   else if (type === 'drop') play.floor();
   else if (type === 'splash') { play.splash(); spark(e.coin.x, e.coin.y, '#5b2f16', 22); }
+  else if (type === 'crack') play.crack();
+  else if (type === 'shatter') { play.shatter(); buzz(20); for (const color of ['#fffaf0', '#2f6fa8', '#dcebf5']) spark(e.obstacle.x, e.obstacle.y, color, 12); }
   else if (type === 'bump') { buzz(25); say('Bumped'); }
   else if (type === 'block') play.clink('mug', e.hit * 0.3);
   else if (type === 'squirt') { play.press(); say('Only the rim'); }
@@ -307,7 +315,7 @@ function onMatch(type, e) {
     store.save();
     buzz(e.quality === 'perfect' ? [12, 30, 18] : 12);
     const word = { perfect: 'Perfect', good: 'Good', rim: 'Just' }[e.quality];
-    say(level.rally ? word : `${word} ${match.n}/${level.need}`);
+    say(e.juggled && level === JUGGLE ? `${word} juggle` : level.rally ? word : `${word} ${match.n}/${level.need}`);
   } else if (type === 'fail') {
     play.foul();
     buzz(40);
@@ -391,7 +399,7 @@ function draw() {
     art.drawMat(g, was, board);
   }
   // Things already on the table glide to their new places; others grow in or shrink away.
-  const same = (list, o, i) => list[i]?.kind === o.kind && !list[i].move === !o.move;
+  const same = (list, o, i) => list[i]?.kind === o.kind && roams(list[i]) === roams(o);
   const glide = Math.min(1, age / 0.35), ease = glide * glide * (3 - 2 * glide);
   if (glide < 1) leaving.patches.forEach((p) => { if (!world.patches.includes(p)) art.drawPatch(g, p, 1 - ease); });
   world.patches.forEach((p) => art.drawPatch(g, p, leaving.patches.includes(p) ? 1 : ease));
@@ -402,7 +410,7 @@ function draw() {
     const k = Math.min(1, (world.time - c.born) / 0.22);
     art.drawCoin(g, coinArt, c, (1 - k) * 24, 1 + (1 - k) * 0.5, k);
     const left = match.clock(c);
-    if (left !== null) clock = left;
+    if (left !== null) clock = Math.min(left, clock ?? 1);
   }
   for (const c of falling) {
     const k = Math.min(1, c.fall / 0.5);
@@ -411,7 +419,7 @@ function draw() {
   if (glide < 1) leaving.obstacles.forEach((o, i) => { if (!same(world.obstacles, o, i)) art.drawObstacle(g, o, 1 - ease); });
   world.obstacles.forEach((o, i) => {
     const was = same(leaving.obstacles, o, i) && leaving.obstacles[i];
-    art.drawObstacle(g, o, was ? 1 : bounce, ...(was && !o.move ? [was.x + (o.x - was.x) * ease, was.y + (o.y - was.y) * ease] : [o.x, o.y]));
+    art.drawObstacle(g, o, was ? 1 : bounce, ...(was && !roams(o) ? [was.x + (o.x - was.x) * ease, was.y + (o.y - was.y) * ease] : [o.x, o.y]));
   });
   // The napkin is laid once and stays until the table changes.
   napkin = Math.max(0, Math.min(1, napkin + (s.napkin ? 0.1 : -0.1)));
@@ -430,7 +438,7 @@ function frame(ms) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (ms - last) / 1000);
   last = ms;
-  if (!world || dt <= 0 || upright.matches) return; // the game waits while the phone is upright
+  if (!world || dt <= 0 || waiting()) return;
   if (screen !== 'panel') {
     bot?.update();
     world.step(dt);
@@ -478,6 +486,7 @@ $('to-tests').onclick = () => show('tests');
 $('to-skins').onclick = () => show('skins');
 document.querySelectorAll('.home').forEach((b) => { b.onclick = () => show('home'); });
 $('play').onclick = () => { goFull(); start(RALLY); };
+$('juggle').onclick = () => { goFull(); start(JUGGLE); };
 $('levels').onclick = (e) => {
   const b = e.target.closest('button');
   if (b) { goFull(); start(LEVELS[b.dataset.i]); }
@@ -488,11 +497,12 @@ function turned() {
   if (!world) return;
   play.slide(0);
   releaseAll();
-  if (!upright.matches && (view.w !== innerWidth || view.h !== innerHeight)) layout();
+  if (!waiting() && (view.w !== innerWidth || view.h !== innerHeight)) layout();
 }
 addEventListener('resize', turned);
 upright.addEventListener('change', turned);
 $('turn').onclick = goFull;
+$('turn-back').onclick = (e) => { e.stopPropagation(); leave(); };
 
 document.fonts.load('20px Shrikhand').finally(() => {
   start(DEMO);

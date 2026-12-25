@@ -74,42 +74,57 @@ function bank(w, gap, h, prev) {
   };
 }
 
+// Things filling the table from y0 to y1, too close together for a coin.
+function column(w, y0, y1, kinds, extra) {
+  const n = Math.max(1, Math.round((y1 - y0) / (w.R * 2.4))), step = (y1 - y0) / n;
+  return Array.from({ length: n }, (_, i) => ({ kind: kinds[i % kinds.length], x: w.W / 2, y: y0 + (i + 0.5) * step, r: step / 2 - 2, ...extra }));
+}
+
 // Crockery in the middle, with a way round it along either wall.
-function roundIt(w, size, h) {
-  const r = Math.min(w.R, (w.H * size) / 4), kinds = ['pepper', 'cup', 'salt'];
-  const n = Math.max(2, Math.round((w.H * size) / (r * 2))), step = (w.H * size) / n;
+const roundIt = (w, size, h) => ({
+  rails: true, mat: { w: 0.24, h, y: 0.5 },
+  obstacles: column(w, w.H * (0.5 - size / 2), w.H * (0.5 + size / 2), ['pepper', 'cup', 'salt']),
+});
+
+// A long straw along each wall. The coin rattles down the lane between wall and straw;
+// the mats are in the middle, so it can only get in there at an angle.
+function straws(w, h, lane) {
+  const r = w.R * 0.32, y = Math.max(w.R * lane, w.H * 0.1 * lane) + r;
   return {
-    rails: true, mat: { w: 0.24, h, y: 0.5 },
-    obstacles: Array.from({ length: n }, (_, i) => ({ kind: kinds[i % 3], x: w.W / 2, y: w.H / 2 + (i - (n - 1) / 2) * step, r: step / 2 - 1 })),
+    rails: true, mat: { w: 0.22, h, y: 0.5 },
+    obstacles: [
+      ...[y, w.H - y].map((at) => ({ kind: 'straw', x: w.W / 2, y: at, r, len: w.W * 0.18 })),
+      ...column(w, y + r, w.H - y - r, ['cup']),
+    ],
   };
 }
+
+// Plates right across. The first hit cracks one, the next one breaks it.
+const plates = (w) => ({ obstacles: column(w, 0, w.H, ['plate'], { fragile: true }) });
 
 // Moving things depend only on the clock, so they glide on from one pass to the next.
 const moving = (w, thing, move) => ({ ...thing, ...move(w.time), move });
 
-function slider(w, kind, r, speed) {
+function slider(w, kind, r, speed, x = w.W / 2, phase = 0) {
   const mid = w.H / 2, amp = w.H / 2 - r;
-  return moving(w, { kind, r }, (t) => ({ x: w.W / 2, y: mid + amp * Math.sin(t * speed) }));
+  return moving(w, { kind, r }, (t) => ({ x, y: mid + amp * Math.sin(t * speed + phase) }));
 }
 
-// Back and forth between lo and hi at a steady speed.
-function pingPong(t, lo, hi, speed, phase) {
-  const p = (((t * speed) / (hi - lo) + phase) % 2 + 2) % 2;
-  return lo + (hi - lo) * (p < 1 ? p : 2 - p);
+// Cups bouncing off all four edges and each other, over the mats too. They set off from the
+// middle of the table and then carry on from pass to pass.
+const STARTS = [[0.42, 0.3], [0.58, 0.7], [0.5, 0.5]];
+function runaways(w, count, speed, prev) {
+  if (prev?.cups) return prev.cups;
+  const r = w.H * (count > 2 ? 0.085 : 0.1), sign = () => (Math.random() < 0.5 ? -1 : 1);
+  const starts = count === 1 ? [[0.5, 0.5]] : STARTS;
+  return starts.slice(0, count).map(([x, y]) => {
+    const vx = sign() * speed * w.W * 0.17, vy = sign() * speed * w.H * 0.31;
+    return { kind: 'cup', r, x: w.W * (x + rand(-0.03, 0.03)), y: w.H * (y + rand(-0.05, 0.05)), vx, vy, drift: Math.hypot(vx, vy) };
+  });
 }
 
-// A cup bouncing off all four edges, over the mats too. It sets off from somewhere in the middle
-// of the table and then carries on from pass to pass.
-function runaway(w, speed, prev) {
-  const r = w.H * 0.1;
-  const start = prev?.obstacles?.[0]?.start ?? {
-    time: w.time, x: rand(0.4, 0.6) + (Math.random() < 0.5 ? 1 : 0), y: rand(0.3, 0.7) + (Math.random() < 0.5 ? 1 : 0),
-  };
-  return moving(w, { kind: 'cup', r, start }, (t) => ({
-    x: pingPong(t - start.time, r, w.W - r, speed * w.W * 0.17, start.x),
-    y: pingPong(t - start.time, r, w.H - r, speed * w.H * 0.31, start.y),
-  }));
-}
+// Two saucers going up and down, never side by side for long.
+const twoSaucers = (w, speed) => [0.4, 0.6].map((x, i) => ({ ...slider(w, 'saucer', w.H * 0.13, speed, w.W * x, i * 2) }));
 
 // The widest stretch across the middle of the table without coffee on it.
 export function dryLane(w, stains) {
@@ -122,9 +137,10 @@ export function dryLane(w, stains) {
   return best;
 }
 
-// The cup slops over on every other pass, always while the coin is in someone's hand.
+// A cup slops over on every other pass, always while the coin is in someone's hand.
 // Stains stay where they fall; the oldest is wiped up when there'd be no dry way across.
-function spilling(w, n, prev, thing) {
+function spilling(w, n, prev, cups) {
+  const thing = cups[(n >> 1) % cups.length];
   let stains = prev?.stains ?? [], spilled = null;
   const r = Math.min(w.H * 0.15, w.W * 0.13);
   if (n % 2 === 1 && prev?.n !== n && thing.x > w.matW + r * 0.6 && thing.x < w.W - w.matW - r * 0.6) {
@@ -132,7 +148,7 @@ function spilling(w, n, prev, thing) {
     stains = [...stains, spilled].slice(-3);
     while (dryLane(w, stains).size < w.R * 1.6) stains = stains.slice(1);
   }
-  return { n, obstacles: [thing], patches: stains, stains, spilled };
+  return { n, cups, obstacles: [...cups], patches: stains, stains, spilled };
 }
 
 export const LEVELS = [
@@ -172,7 +188,7 @@ export const LEVELS = [
   },
   {
     id: 'spill', name: 'Coffee spill', goal: 'Mind the cup. It spills', need: 7,
-    scene: (w, n, to, prev) => spilling(w, n, prev, slider(w, 'cup', w.H * 0.12, 1.1)),
+    scene: (w, n, to, prev) => spilling(w, n, prev, [slider(w, 'cup', w.H * 0.12, 1.1)]),
   },
   {
     id: 'boards', name: 'Small plates', goal: 'Hit the mat. It keeps shrinking', need: 6,
@@ -192,13 +208,32 @@ export const LEVELS = [
     check: (c) => (c.railHits ? null : 'Use the wall'),
   },
   {
+    id: 'straws', name: 'Ricochet', goal: 'Rattle it down between wall and straw', need: 5,
+    scene: (w) => straws(w, 0.4, 3.2),
+    check: (c) => (c.railHits && c.railHits + c.clinks > 1 ? null : 'Use wall and straw'),
+  },
+  {
+    id: 'plates', name: 'Smash through', goal: 'One hit cracks a plate, two break it', need: 4,
+    scene: plates,
+  },
+  {
     id: 'saucer', name: 'Busy waiter', goal: 'Get it past the moving saucer', need: 6,
     scene: (w) => ({ obstacles: [slider(w, 'saucer', w.H * 0.15, 1.3)] }),
     check: (c) => (c.clinks ? 'Hit the saucer' : null),
   },
   {
     id: 'runaway', name: 'Runaway cup', goal: 'The cup goes everywhere. Dodge it', need: 7,
-    scene: (w, n, to, prev) => ({ obstacles: [runaway(w, 1, prev)] }),
+    scene: (w, n, to, prev) => {
+      const cups = runaways(w, 1, 1, prev);
+      return { cups, obstacles: [...cups] };
+    },
+  },
+  {
+    id: 'cups', name: 'Three cups', goal: 'They bounce off each other too', need: 6,
+    scene: (w, n, to, prev) => {
+      const cups = runaways(w, 3, 0.8, prev);
+      return { cups, obstacles: [...cups] };
+    },
   },
   {
     id: 'centre', name: 'Dead centre', goal: 'Press right in the middle of the coin', need: 5,
@@ -226,16 +261,25 @@ const STAGE = 3;
 const TABLES = [
   (w, { hard, to, mat }) => gate(w, w.R * (rand(3.8, 5.4) - hard), ...(mat ? [w.W / 2, lane(w, to, mat, w.W / 2)] : [])),
   () => ({}),
-  (w, { hard, n, prev }) => spilling(w, n, prev, slider(w, 'cup', w.H * 0.12, 1 + hard)),
   (w, { hard, prev }) => bank(w, 0.42 - hard * 0.04, 0.48 - hard * 0.12, prev),
+  (w, { hard, n, prev }) => spilling(w, n, prev, [slider(w, 'cup', w.H * 0.12, 1 + hard)]),
+  plates,
   (w, { hard, to, mat, round }) => twoGaps(w, to, mat, w.R * (4.8 - hard), round ? wall : gate),
-  (w, { hard }) => ({ obstacles: [slider(w, 'saucer', w.H * 0.15, 1.1 + hard * 1.4)] }),
+  (w, { hard }) => straws(w, 0.42 - hard * 0.08, 3.3 - hard * 0.4),
+  (w, { hard, n, prev, round }) => spilling(w, n, prev, runaways(w, round ? 3 : 2, 0.8 + hard * 0.4, prev)),
   () => ({ napkin: true }),
-  (w, { hard, to, mat }) => wall(w, mat ? lane(w, to, mat, w.W / 2) : w.H * rand(0.3, 0.7), w.R * (4.4 - hard * 1.2)),
-  (w, { hard, n, prev }) => spilling(w, n, prev, runaway(w, 1 + hard * 0.6, prev)),
+  (w, { hard }) => ({ obstacles: twoSaucers(w, 0.9 + hard * 0.8) }),
   (w, { hard }) => roundIt(w, 0.36 + hard * 0.06, 0.48 - hard * 0.12),
+  (w, { hard, to, mat }) => wall(w, mat ? lane(w, to, mat, w.W / 2) : w.H * rand(0.3, 0.7), w.R * (4.4 - hard * 1.2)),
 ];
-const SMALL = [1, 5, 6, 7]; // tables with small mats from the start
+const SMALL = [1, 8, 9, 11]; // tables with small mats from the start; the bouncing ones bring their own
+
+// A coin in each hand, both in play at once. Endless, on a clear table, with less and less time to hold on.
+export const JUGGLE = {
+  id: 'juggle', name: 'Juggle', goal: 'Shoot both across and catch them', need: Infinity, rally: true, coins: 2,
+  holdTime: (n) => Math.max(1.2, 5 - n * 0.08),
+  scene: () => ({}),
+};
 
 export const RALLY = {
   id: 'rally', name: 'Rally', need: Infinity, rally: true, stage: STAGE, tables: TABLES.length,

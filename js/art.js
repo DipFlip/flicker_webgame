@@ -133,6 +133,7 @@ export function drawObstacle(g, o, pop = 1, x = o.x, y = o.y) {
   const r = o.r * pop;
   g.save();
   g.translate(x, y);
+  if (o.kind === 'straw') { drawStraw(g, o.len * pop, r); g.restore(); return; }
   g.fillStyle = '#0b282950'; circle(g, 3, 7, r); g.fill();
   if (o.kind === 'salt' || o.kind === 'pepper') {
     const m = g.createLinearGradient(-r, -r, r, r);
@@ -151,6 +152,11 @@ export function drawObstacle(g, o, pop = 1, x = o.x, y = o.y) {
     if (o.kind === 'saucer') {
       g.fillStyle = '#ece3d2'; circle(g, 0, 0, r * 0.5); g.fill();
       g.strokeStyle = '#17393b25'; g.stroke();
+    } else if (o.kind === 'plate') {
+      g.fillStyle = '#dcebf5'; circle(g, 0, 0, r * 0.8); g.fill();
+      g.strokeStyle = '#2f6fa8'; g.lineWidth = Math.max(2, r * 0.07); circle(g, 0, 0, r * 0.88); g.stroke();
+      g.fillStyle = '#fffdf8'; circle(g, 0, 0, r * 0.58); g.fill();
+      if (o.cracked) drawCracks(g, r, o.y);
     } else {
       const k = r * 0.62;
       g.lineCap = 'round';
@@ -168,6 +174,36 @@ export function drawObstacle(g, o, pop = 1, x = o.x, y = o.y) {
     }
   }
   g.restore();
+}
+
+// Lying along the table, reaching `len` each way from the middle.
+function drawStraw(g, len, r) {
+  const bar = (dx, dy) => { g.beginPath(); g.roundRect(-len - r + dx, -r + dy, (len + r) * 2, r * 2, r); };
+  g.fillStyle = '#0b282950'; bar(3, 7); g.fill();
+  g.fillStyle = '#fffaf0'; bar(0, 0); g.fill();
+  g.save();
+  bar(0, 0); g.clip();
+  g.fillStyle = '#d5473d';
+  for (let x = -len - r * 3; x < len + r * 3; x += r * 2.4) {
+    g.beginPath(); g.moveTo(x, r); g.lineTo(x + r * 1.2, r); g.lineTo(x + r * 2.4, -r); g.lineTo(x + r * 1.2, -r); g.fill();
+  }
+  const s = g.createLinearGradient(0, -r, 0, r);
+  s.addColorStop(0, '#fff6'); s.addColorStop(0.35, '#fff9'); s.addColorStop(0.6, '#fff0'); s.addColorStop(1, '#0004');
+  g.fillStyle = s; g.fillRect(-len - r, -r, (len + r) * 2, r * 2);
+  g.restore();
+}
+
+// Jagged lines from near the middle to the rim, the same ones every time for the same plate.
+function drawCracks(g, r, seed) {
+  const noise = (i) => ((Math.sin(seed * 12.9 + i * 78.2) * 43758.5) % 1);
+  g.strokeStyle = '#17393b'; g.lineJoin = 'round';
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * TAU + noise(i) * 0.4;
+    g.lineWidth = Math.max(1.5, r * 0.05);
+    g.beginPath(); g.moveTo(r * 0.12 * noise(i + 9), r * 0.12 * noise(i + 5));
+    for (const [k, d] of [[0.35, 0.3], [0.65, -0.25], [0.99, 0.12]]) g.lineTo(Math.cos(a + d * noise(i + k * 30)) * r * k, Math.sin(a + d * noise(i + k * 30)) * r * k);
+    g.stroke();
+  }
 }
 
 export function drawNapkin(g, x, w, h, alpha) {

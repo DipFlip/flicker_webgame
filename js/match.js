@@ -95,11 +95,13 @@ export class Match {
     this.n++;
     this.streak = quality === 'perfect' ? this.streak + 1 : 0;
     if (quality === 'perfect') this.perfects++;
-    // Every catch is worth the combo so far, and a perfect one twice that.
+    // Every catch is worth the combo so far, and a perfect one twice that. Twice again for a real
+    // juggle: the other coin was in the air too.
+    const juggled = this.world.coins.some((c) => c !== coin && c.state === 'slide' && c.from);
     this.combo++;
     this.bestCombo = Math.max(this.bestCombo, this.combo);
-    this.score += this.combo * (quality === 'perfect' ? 2 : 1);
-    this.emit('pass', { coin, quality, streak: this.streak });
+    this.score += this.combo * (quality === 'perfect' ? 2 : 1) * (juggled ? 2 : 1);
+    this.emit('pass', { coin, quality, juggled, streak: this.streak });
     if (this.n >= this.level.need) { this.finish(); return; }
     if (this.level.coins !== 2) this.ready(side, true);
   }

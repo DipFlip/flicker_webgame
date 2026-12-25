@@ -91,6 +91,7 @@ export const play = {
     if (kind === 'coin') ping(2700, g, 0.35);
     else if (kind === 'rim') { tone(240, g * 1.2, 0.06, 0, 140); ping(1300, g * 0.3, 0.1); }
     else if (kind === 'rail') ping(1500, g, 0.25);
+    else if (kind === 'straw') { tone(420, g, 0.07, 0, 260); burst(1200, g * 0.8, 0.03); }
     else { ping(1850, g, 0.16); burst(3000, g, 0.02); }
   },
   floor() {
@@ -98,6 +99,8 @@ export const play = {
     let t = 0.3, gap = 0.19;
     for (let i = 0; i < 9; i++) { ping(2050 + (i % 2) * 140, 0.13 * 0.8 ** i, 0.2, t); t += gap; gap *= 0.74; }
   },
+  crack() { if (ready()) { burst(2200, 0.35, 0.05); burst(1300, 0.2, 0.08, 0.03); } },
+  shatter() { if (ready()) { burst(1800, 0.5, 0.16); for (let i = 0; i < 6; i++) ping(1100 + Math.random() * 900, 0.05, 0.18, 0.02 + i * 0.035); } },
   splash() { if (ready()) { burst(500, 0.5, 0.18, 0, 0.7); burst(1500, 0.2, 0.12, 0.05); tone(300, 0.2, 0.15, 0.02, 110); } },
   foul() { if (ready()) tone(220, 0.22, 0.22, 0, 130); },
   rattle() { if (ready()) for (let i = 0; i < 5; i++) ping(1500 + Math.random() * 900, 0.035, 0.12, i * 0.06 + Math.random() * 0.03); },

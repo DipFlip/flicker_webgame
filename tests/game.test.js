@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { World } from '../js/physics.js';
 import { Match } from '../js/match.js';
-import { LEVELS, RALLY, dryLane } from '../js/levels.js';
+import { JUGGLE, LEVELS, RALLY, dryLane } from '../js/levels.js';
 import { SKINS, find, howTo } from '../js/skins.js';
 import { Bot, speedFor, straight } from '../js/bot.js';
 
@@ -69,11 +69,12 @@ function works(w, c, to, shot, m) {
   copy.time = w.time;
   const coin = copy.addCoin('L'), bot = new Bot(copy, { aim: () => shot, pause: 0 });
   Object.assign(coin, { x: c.x, y: c.y, since: -9 });
-  while (copy.time < w.time + 3) {
+  while (copy.time < w.time + 7) {
     bot.update(); copy.step(1 / 60);
     for (const [type, e] of events.splice(0)) {
       if (type === 'grab' && e.side === to) return !m.level.check?.({ ...coin, x: e.x, y: e.y, offset: e.offset }, copy, m.scene);
-      if (['stop', 'drop', 'bump'].includes(type)) return false;
+      // A coin that comes back can be shot again: that's how plates are broken.
+      if (type === 'drop' || type === 'bump' || (type === 'stop' && (!e.side || e.side === to))) return false;
     }
   }
   return false;
@@ -86,7 +87,10 @@ const AIMS = {
   gate: plan,
   saucer: plan,
   spill: plan,
-  runaway: plan,
+  runaway: search,
+  cups: search,
+  straws: search,
+  plates: search,
   squeeze: plan,
   special: (w, c, s, m) => {
     const far = m.scene.coaster, g = m.scene.gate, sx = s === 'L' ? w.matW * 0.3 : w.W - w.matW * 0.3;
@@ -269,16 +273,58 @@ test('coffee stops a gentle pass but not a hard one', () => {
   }
 });
 
-test('a runaway cup sets off from the middle and then carries on', () => {
-  const w = new World(...SCREENS.phone), level = LEVELS.find((l) => l.id === 'runaway');
-  for (let i = 0; i < 50; i++) {
-    w.time = i * 3.7;
-    const first = level.scene(w, 0, 'R', null), cup = first.obstacles[0];
-    assert.ok(Math.abs(cup.x / w.W - 0.5) < 0.12 && Math.abs(cup.y / w.H - 0.5) < 0.22);
-    w.time += 1.3;
-    const next = level.scene(w, 1, 'L', first).obstacles[0];
-    assert.deepEqual(next.move(w.time), cup.move(w.time));
+test('roaming cups set off from the middle, carry on, and keep apart', () => {
+  for (const id of ['runaway', 'cups']) {
+    const w = new World(...SCREENS.phone), level = LEVELS.find((l) => l.id === id);
+    let scene = null, near = Infinity, spots = [];
+    for (let n = 0; n < 12; n++) {
+      const next = level.scene(w, n, n % 2 ? 'L' : 'R', scene);
+      if (scene) assert.deepEqual(next.obstacles, scene.obstacles);
+      else for (const o of next.obstacles) assert.ok(Math.abs(o.x / w.W - 0.5) < 0.12 && Math.abs(o.y / w.H - 0.5) < 0.26);
+      w.setScene(scene = next);
+      for (let i = 0; i < 180; i++) {
+        w.step(1 / 60);
+        for (const [k, a] of w.obstacles.entries()) {
+          assert.ok(a.x > a.r - 5 && a.x < w.W - a.r + 5 && a.y > a.r - 5 && a.y < w.H - a.r + 5);
+          assert.ok(Math.abs(Math.hypot(a.vx, a.vy) - a.drift) < 1);
+          if (spots[k]) assert.ok(Math.hypot(a.x - spots[k].x, a.y - spots[k].y) < 12, 'never jumps');
+          spots[k] = { x: a.x, y: a.y };
+          for (const b of w.obstacles.slice(k + 1)) near = Math.min(near, Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r);
+        }
+      }
+    }
+    assert.ok(near > -5);
   }
+});
+
+test('a plate cracks, then breaks and lets the coin through', () => {
+  const log = [], w = new World(...SCREENS.phone, (t) => log.push(t)), c = w.addCoin('L');
+  w.setScene(LEVELS.find((l) => l.id === 'plates').scene(w));
+  const plates = w.obstacles.length, shoot = () => {
+    Object.assign(c, { x: 110, y: w.obstacles[1].y });
+    w.launch(c, w.flickSpeed(1200), 0, 'L');
+    for (let i = 0; i < 240; i++) w.step(1 / 60);
+  };
+  shoot();
+  assert.ok(log.includes('crack') && !log.includes('shatter'));
+  assert.equal(w.sideOf(c.x), 'L', 'bounces back to be shot again');
+  shoot();
+  assert.ok(log.includes('shatter'));
+  assert.equal(w.obstacles.length, plates - 1);
+  assert.equal(w.sideOf(c.x), 'R');
+});
+
+test('two coins can be juggled, for double points when both are moving', () => {
+  let best = 0, juggled = 0;
+  for (let i = 0; i < 5; i++) {
+    let match;
+    const world = new World(...SCREENS.phone, (t, e) => match?.handle(t, e));
+    match = new Match(world, { ...JUGGLE, holdTime: () => 5 }, (type, e) => { if (type === 'pass' && e.juggled) juggled++; });
+    const bot = new Bot(world, { aim: AIMS.change, pause: 0.1 });
+    while (!match.over && world.time < 60) { bot.update(); world.step(1 / 60); match.update(); }
+    best = Math.max(best, match.n);
+  }
+  assert.ok(best >= 20 && juggled > 10, `${best} catches, ${juggled} juggled`);
 });
 
 test('a bank shot table has no straight way across', () => {
