@@ -19,7 +19,7 @@ const circle = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, TAU); };
 // Sizes below are in the renders' own units. Until a picture has arrived, plain shapes stand in for it.
 
 const COINS = ['gold', 'copper', 'silver', 'cap', 'chip', 'cookie'];
-const UNITS = { things: 1600, bars: 440, rail: 440, napkin: 320, card: 240, 'card-shadow': 240, floor: 400, table: 860, 'coin-shadow': 180 };
+const UNITS = { things: 1600, bars: 440, rail: 440, napkin: 320, card: 240, 'card-shadow': 240, floor: 400, table: 860 };
 for (const id of COINS) UNITS[`coin-${id}`] = 720;
 const WEAR = { hard: ['grit', 'scuffs'], wood: ['wood', 'scuffs'], cloth: ['cloth', 'folds'], card: ['paper', 'card'] }; // fine grain, and bigger marks
 for (const name of new Set(Object.values(WEAR).flat())) UNITS[`wear-${name}`] = 1;
@@ -137,18 +137,30 @@ export const makeCoin = (R, dpr, skin) => ({
   flat: bitmap(R * 2 + 4, R * 2 + 4, dpr, (g) => { g.translate(R + 2, R + 2); skin.paint(g, R); }), // stands in for the picture
 });
 
-// The coin was rendered at 16 angles, so that the light stays put while it turns.
-export function drawCoin(g, art, c, lift = 0, scale = 1, alpha = 1) {
-  const name = `coin-${art.id}`, s = (art.R * scale * 180) / 75, step = TAU / 16;
+// A round shadow, dark inside and fading out over `soft` on either side of its edge.
+function softShadow(g, x, y, r, soft, dark) {
+  const from = Math.max(0, r - soft), to = r + soft, s = g.createRadialGradient(x, y, from, x, y, to);
+  for (const k of [0, 0.25, 0.5, 0.75, 1]) s.addColorStop(k, `rgba(6, 20, 24, ${dark * (1 - k * k * (3 - 2 * k))})`);
+  g.fillStyle = s;
+  g.fillRect(x - to, y - to, to * 2, to * 2);
+}
+
+// The coin was rendered at 16 angles, so that the light stays put while it turns. `c.z` is its height and `tilt` how
+// far it leans along `c.rockDir`: the higher it is, the bigger it looks and the softer and further off its shadow.
+export function drawCoin(g, art, c, { tilt = 0, scale = 1, alpha = 1 } = {}) {
+  const z = c.z ?? 0, name = `coin-${art.id}`, step = TAU / 16, R = art.R * scale, up = Math.abs(tilt) * R * 0.6 + z;
+  const s = (R * (1 + z * 0.005) * 180) / 75;
   g.globalAlpha = alpha;
-  if (there('coin-shadow')) g.drawImage(pics['coin-shadow'], c.x - s / 2 + lift * 0.4, c.y - s / 2 + lift, s, s);
+  softShadow(g, c.x + R * 0.06 + up * 0.5, c.y + R * 0.1 + up * 0.75, R * 0.98, R * 0.24 + up * 0.45, 0.5 / (1 + up * 0.025));
+  if (up < 12) softShadow(g, c.x + 0.5, c.y + 1.5, R, R * 0.1, 0.28 * (1 - up / 12)); // where it touches the table
   g.save();
   g.translate(c.x, c.y);
+  if (tilt) { g.rotate(c.rockDir); g.scale(1 - Math.abs(tilt) * 0.55, 1); g.rotate(-c.rockDir); }
   if (there(name)) {
     const turn = Math.round(c.angle / step), i = ((turn % 16) + 16) % 16;
     g.rotate(c.angle - turn * step);
     piece(g, name, (i % 4) * 180, Math.floor(i / 4) * 180, 180, 180, -s / 2, -s / 2, s, s);
-  } else { g.rotate(c.angle); g.drawImage(art.flat, -art.R * scale, -art.R * scale, art.R * 2 * scale, art.R * 2 * scale); }
+  } else { g.rotate(c.angle); g.drawImage(art.flat, -R, -R, R * 2, R * 2); }
   g.restore();
   g.globalAlpha = 1;
 }

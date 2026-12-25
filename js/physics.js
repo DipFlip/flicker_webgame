@@ -19,6 +19,9 @@ const THING_BOUNCE = 0.88; // ...and off something standing on the table
 // back to be caught again. Only the outer corners are slanted, and those let it glance past.
 const FLAT = 0.65, SLANT = [0.47, 0.883]; // how much of a side is flat; which way the cut corner faces
 
+const DROP = 90;          // a new coin drops in from this high. Height is only for show: it never changes a bounce or a catch
+const GRAVITY = 1500;
+
 const CRACK = 60;         // a plate only cracks when it's hit at least this hard
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -91,6 +94,7 @@ export class World {
       x: (m.x0 + m.x1) / 2, y: (m.y0 + m.y1) / 2,
       vx: 0, vy: 0, angle: 0, spin: 0,
       state: 'idle', held: null, from: null, crossY: null, railHits: 0, rimHits: 0, clinks: 0, hop: false,
+      z: DROP, vz: 0, rock: 0, rockAt: 0, rockDir: 0, // how high it is, and how it wobbles
       fall: 0, born: this.time, since: this.time, hist: [],
     };
     this.coins.push(c);
@@ -199,6 +203,7 @@ export class World {
     }
     for (let i = 0; i < n; i++) this.substep(h);
     for (const c of this.coins) {
+      this.stepHeight(c, dt);
       if (c.state !== 'slide') continue;
       c.hist.push({ x: c.x, y: c.y, t: this.time });
       while (c.hist.length && this.time - c.hist[0].t > 0.25) c.hist.shift();
@@ -223,6 +228,29 @@ export class World {
     }
     for (let i = 0; i < this.coins.length; i++)
       for (let j = i + 1; j < this.coins.length; j++) this.collideCoins(this.coins[i], this.coins[j]);
+  }
+
+  // A hard knock makes the coin hop a little and rock from side to side.
+  jolt(c, hit) {
+    if (hit < 120) return;
+    c.vz = Math.max(c.vz, Math.min(190, hit * 0.2));
+    this.rock(c, hit / 3500);
+  }
+
+  rock(c, size) {
+    Object.assign(c, { rock: Math.min(0.14, size), rockAt: this.time, rockDir: Math.atan2(c.vy, c.vx) });
+  }
+
+  stepHeight(c, dt) {
+    if (c.held) { c.z *= Math.exp(-dt * 30); c.vz = 0; c.rock = 0; return; } // pressed flat
+    if (!c.z && !c.vz) return;
+    c.vz -= GRAVITY * dt;
+    c.z += c.vz * dt;
+    if (c.z > 0) return;
+    const hit = -c.vz;
+    c.z = 0;
+    c.vz = hit > 90 ? hit * 0.35 : 0;
+    if (hit > 200) this.rock(c, hit / 5000);
   }
 
   driftObstacles(h) {
@@ -322,6 +350,7 @@ export class World {
       c[p] = low ? r : size - r;
       c[v] *= -(p === 'x' ? END_BOUNCE : SIDE_BOUNCE);
       c.rimHits++;
+      this.jolt(c, hit);
       this.emit('clink', { coin: c, hit, kind: 'rim', x: p === 'x' ? (low ? 0 : size) : c.x, y: p === 'y' ? (low ? 0 : size) : c.y });
     }
   }
@@ -332,6 +361,7 @@ export class World {
     const hit = Math.abs(c.vy);
     c.vy *= -RAIL_BOUNCE;
     c.railHits++;
+    this.jolt(c, hit);
     this.emit('clink', { coin: c, hit, kind: 'rail', x: c.x, y: c.y < this.H / 2 ? 0 : this.H });
   }
 
@@ -356,6 +386,7 @@ export class World {
       c.vx *= 0.8;
       c.vy *= 0.8;
       c.clinks++;
+      this.jolt(c, -vn);
       this.emit('shatter', { coin: c, obstacle: o, hit: -vn });
       return;
     }
@@ -367,6 +398,7 @@ export class World {
     c.spin += (c.vx * -ny + c.vy * nx) * 0.02;
     c.clinks++;
     if (c.state === 'idle') { c.state = 'slide'; c.since = this.time; c.from ??= this.sideOf(c.x); }
+    this.jolt(c, -vn);
     this.emit('clink', { coin: c, hit: -vn, kind: o.kind, x: ox + nx * o.r, y: o.y + ny * o.r, obstacle: o });
   }
 
@@ -381,6 +413,7 @@ export class World {
     f.spent = true;
     c.vx -= 1.25 * vn * nx;
     c.vy -= 1.25 * vn * ny;
+    this.jolt(c, -vn);
     this.emit('block', { coin: c, hit: -vn });
   }
 
@@ -399,6 +432,8 @@ export class World {
     a.vx -= j * nx * ma; a.vy -= j * ny * ma;
     b.vx += j * nx * mb; b.vy += j * ny * mb;
     for (const c of [a, b]) if (c.state === 'idle') { c.state = 'slide'; c.since = this.time; }
+    this.jolt(a, -vn);
+    this.jolt(b, -vn);
     this.emit('clink', { coin: a, hit: -vn, kind: 'coin', x: a.x + nx * this.R, y: a.y + ny * this.R });
   }
 }

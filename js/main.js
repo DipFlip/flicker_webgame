@@ -426,14 +426,14 @@ function draw() {
   for (const c of world.coins) trail(c);
   for (const c of world.coins) {
     if (c.state === 'fall') continue;
-    const k = Math.min(1, (world.time - c.born) / 0.22);
-    art.drawCoin(g, coinArt, c, (1 - k) * 24, 1 + (1 - k) * 0.5, k);
+    const t = world.time - c.rockAt;
+    art.drawCoin(g, coinArt, c, { tilt: c.rock * Math.exp(-t * 6) * Math.sin(t * 34), alpha: Math.min(1, (world.time - c.born) / 0.12) });
     const left = match.clock(c);
     if (left !== null) clock = Math.min(left, clock ?? 1);
   }
   for (const c of falling) {
     const k = Math.min(1, c.fall / 0.5);
-    art.drawCoin(g, coinArt, c, 0, 1 - k * 0.55, c.fall < 0.5 ? 1 : Math.max(0, 1 - (c.fall - 0.5) * 4));
+    art.drawCoin(g, coinArt, { ...c, z: 0 }, { scale: 1 - k * 0.55, alpha: c.fall < 0.5 ? 1 : Math.max(0, 1 - (c.fall - 0.5) * 4) });
   }
   const kept = new Set(moved.values());
   if (glide < 1) for (const o of leaving.obstacles) if (!kept.has(o)) art.drawObstacle(g, o, 1 - ease);

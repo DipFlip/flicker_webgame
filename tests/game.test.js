@@ -186,6 +186,18 @@ test('salt and pepper stand about, with a straight way past them', () => {
   }
 });
 
+test('a coin drops in, hops after a hard knock and settles, without that changing its path', () => {
+  const w = new World(794, 366), c = w.addCoin('L');
+  assert.ok(c.z > 50);
+  for (let i = 0; i < 90; i++) w.step(1 / 60);
+  assert.deepEqual([c.z, c.vz], [0, 0]);
+  w.launch(c, 0, 700, 'L');
+  let top = 0;
+  for (let i = 0; i < 180; i++) { w.step(1 / 60); top = Math.max(top, c.z); }
+  assert.ok(top > 1 && top < 16, `hopped ${top}`);
+  assert.equal(c.z, 0);
+});
+
 test('the coin cannot be carried across the table', () => {
   const w = new World(790, 290);
   const c = w.addCoin('L');

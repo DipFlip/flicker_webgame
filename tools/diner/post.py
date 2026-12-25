@@ -71,8 +71,6 @@ def white(im): # the card is multiplied with the chosen design, so its middle ha
 play('things', 'under', (5, 2)); play('bars', 'under'); play('napkin', 'under'); play('rail', None); play('floor', None, cut=lambda i: i.convert('RGB').resize((480, 480), Image.LANCZOS), quality=80)
 play('table', None, cut=hollow); play('card', 'apart', cut=white)
 for c in ('gold', 'copper', 'silver', 'cap', 'chip', 'cookie'): play('coin-' + c, None)
-a = np.asarray(Image.open(OUT + 'playshadow-coin-gold.png').getchannel('A').resize((360, 360))).astype(float)[:90, :90]; a = np.clip((a - np.percentile(a, 5) - 3) * 1.05, 0, 255) * np.asarray(fade((90, 90), 6)) / 255
-s = Image.new('RGBA', (90, 90), (6, 20, 24, 0)); s.putalpha(Image.fromarray(a.astype('uint8'))); s.save(IMG + 'play-coin-shadow.webp', quality=85, method=6)
 icon = bloom(Image.open(OUT + 'icon.png').convert('RGB'), .12)
 for n in (180, 192, 512): icon.resize((n, n), Image.LANCZOS).save(f'{GAME}/icon-{n}.png', optimize=True)
 

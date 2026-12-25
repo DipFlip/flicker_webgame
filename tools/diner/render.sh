@@ -31,6 +31,5 @@ r playshadow:card playshadow-card 1.5 64
 r play:floor play-floor 1.2 96
 r play:table play-table 2 64
 for c in gold copper silver cap chip cookie; do r "play:coin-$c" "play-coin-$c" 1.5 96; done
-r playshadow:coin-gold playshadow-coin-gold .5 64
 python wear.py ../..
 python post.py ../..  # prints where things.webp goes, for PICTURES in js/room.js

@@ -9,7 +9,7 @@ const FILES = [
   'js/room.js', 'js/skins.js', 'js/swipe.js',
   'img/play-things.webp', 'img/play-bars.webp', 'img/play-rail.webp', 'img/play-napkin.webp',
   'img/play-card.webp', 'img/play-card-shadow.webp', 'img/play-floor.webp', 'img/play-table.webp',
-  'img/play-coin-shadow.webp', 'img/play-coin-gold.webp', 'img/play-coin-copper.webp', 'img/play-coin-silver.webp',
+  'img/play-coin-gold.webp', 'img/play-coin-copper.webp', 'img/play-coin-silver.webp',
   'img/play-coin-cap.webp', 'img/play-coin-chip.webp', 'img/play-coin-cookie.webp',
   'img/play-wear-grit.webp', 'img/play-wear-scuffs.webp', 'img/play-wear-wood.webp', 'img/play-wear-cloth.webp',
   'img/play-wear-folds.webp', 'img/play-wear-paper.webp', 'img/play-wear-card.webp',
