@@ -92,11 +92,7 @@ const AIMS = {
   straws: search,
   plates: search,
   squeeze: plan,
-  special: (w, c, s, m) => {
-    const far = m.scene.coaster, g = m.scene.gate, sx = s === 'L' ? w.matW * 0.3 : w.W - w.matW * 0.3;
-    const y = g.y + (g.y - far.y) * ((g.x - sx) / (far.x - g.x));
-    return aimAt(w, s, y, far.x, far.y, w.W * 0.66);
-  },
+  special: search,
   soft: (w, c, s, m) => {
     const release = (s === 'L' ? 1 : -1) * w.matW * 0.7; // about where the swipe ends
     const x0 = s === 'L' ? release : w.W + release;
@@ -312,6 +308,17 @@ test('a plate cracks, then breaks and lets the coin through', () => {
   assert.ok(log.includes('shatter'));
   assert.equal(w.obstacles.length, plates - 1);
   assert.equal(w.sideOf(c.x), 'R');
+});
+
+test('a coin that runs into a cup comes straight back', () => {
+  for (const off of [-0.6, -0.3, 0, 0.3, 0.6]) {
+    const w = new World(...SCREENS.phone), c = w.addCoin('L'), r = 40;
+    w.setScene({ obstacles: [{ kind: 'cup', x: w.W / 2, y: w.H / 2, r }] });
+    c.y = w.H / 2 + off * (r + w.R);
+    w.launch(c, w.flickSpeed(1200), 0, 'L');
+    for (let i = 0; i < 240; i++) w.step(1 / 60);
+    assert.equal(w.sideOf(c.x, 0, c.y), 'L', `hit ${off} off centre`);
+  }
 });
 
 test('two coins can be juggled, for double points when both are moving', () => {

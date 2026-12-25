@@ -9,7 +9,14 @@ const FINGER_R = 17;
 const GRAB_SLACK = 22;    // a press this far outside the coin still counts
 export const MAT_GRIP = 2.4; // the paper mat slows an arriving coin this much more than the bare table
 const COFFEE_GRIP = 6;    // a stain stops a gentle pass, but a hard one gets through
-const RIM_BOUNCE = 0.35;
+const END_BOUNCE = 0.35;  // speed kept off the table's ends, low so an arriving coin stays to be caught...
+const SIDE_BOUNCE = 0.8;  // ...off its long sides...
+const RAIL_BOUNCE = 0.94; // ...off a metal rail...
+const THING_BOUNCE = 0.88; // ...and off something standing on the table
+
+// Round things collide as squares with cut corners, so a coin that runs into one comes straight
+// back to be caught again. Only the outer corners are slanted, and those let it glance past.
+const FLAT = 0.65, SLANT = [0.47, 0.883]; // how much of a side is flat; which way the cut corner faces
 
 const CRACK = 60;         // a plate only cracks when it's hit at least this hard
 
@@ -312,7 +319,7 @@ export class World {
       const hit = Math.abs(c[v]);
       if (hit > this.rimHop) { c.hop = true; return; }
       c[p] = low ? r : size - r;
-      c[v] *= -RIM_BOUNCE;
+      c[v] *= -(p === 'x' ? END_BOUNCE : SIDE_BOUNCE);
       c.rimHits++;
       this.emit('clink', { coin: c, hit, kind: 'rim', x: p === 'x' ? (low ? 0 : size) : c.x, y: p === 'y' ? (low ? 0 : size) : c.y });
     }
@@ -322,18 +329,21 @@ export class World {
     const r = this.R;
     if (c.y < r && c.vy < 0) c.y = r; else if (c.y > this.H - r && c.vy > 0) c.y = this.H - r; else return;
     const hit = Math.abs(c.vy);
-    c.vy *= -0.82;
+    c.vy *= -RAIL_BOUNCE;
     c.railHits++;
     this.emit('clink', { coin: c, hit, kind: 'rail', x: c.x, y: c.y < this.H / 2 ? 0 : this.H });
   }
 
   collideObstacle(c, o) {
     const ox = o.len ? clamp(c.x, o.x - o.len, o.x + o.len) : o.x; // the nearest point of a bar
-    const dx = c.x - ox, dy = c.y - o.y, d = Math.hypot(dx, dy) || 1, min = o.r + this.R, roaming = roams(o);
-    if (d >= min) return;
-    const nx = dx / d, ny = dy / d;
-    c.x = ox + nx * min;
-    c.y = o.y + ny * min;
+    const dx = c.x - ox, dy = c.y - o.y, size = o.r + this.R, roaming = roams(o);
+    const ax = Math.abs(dx), ay = Math.abs(dy), sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
+    const side = size - ax, top = size - ay, corner = size * (SLANT[0] + FLAT * SLANT[1]) - ax * SLANT[0] - ay * SLANT[1];
+    const deep = Math.min(side, top, corner); // how far in, through the nearest face
+    if (deep <= 0) return;
+    const [nx, ny] = deep === side ? [sx, 0] : deep === top ? [0, sy] : [sx * SLANT[0], sy * SLANT[1]];
+    c.x += nx * deep;
+    c.y += ny * deep;
     if (roaming && !c.hop) { // never squeeze a coin off the table
       c.x = clamp(c.x, this.R, this.W - this.R);
       c.y = clamp(c.y, this.R, this.H - this.R);
@@ -349,7 +359,7 @@ export class World {
       return;
     }
     // A plate gives a livelier bounce, so the coin makes it back for the second hit.
-    const spring = o.fragile ? 1.9 : 1.65;
+    const spring = 1 + (o.fragile ? 0.92 : THING_BOUNCE);
     c.vx -= spring * vn * nx;
     c.vy -= spring * vn * ny;
     if (o.fragile && -vn > CRACK) { o.cracked = true; this.emit('crack', { coin: c, obstacle: o }); }

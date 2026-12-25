@@ -86,16 +86,15 @@ const roundIt = (w, size, h) => ({
   obstacles: column(w, w.H * (0.5 - size / 2), w.H * (0.5 + size / 2), ['pepper', 'cup', 'salt']),
 });
 
-// A long straw along each wall. The coin rattles down the lane between wall and straw;
-// the mats are in the middle, so it can only get in there at an angle.
-function straws(w, h, lane) {
-  const r = w.R * 0.32, y = Math.max(w.R * lane, w.H * 0.1 * lane) + r;
+// Two long straws with a lane between them, and one between each and its wall. The mats take turns on
+// either side of the middle lane, so most shots catch a straw and rattle through.
+function straws(w, to, h, lane) {
+  const from = w.mat(to === 'R' ? 'L' : 'R'), middle = (from.y0 + from.y1) / 2 / w.H;
+  const low = Math.abs(middle - 0.5) < 0.05 ? Math.random() < 0.5 : middle < 0.5;
+  const r = w.R * 0.32, off = (w.R * lane) / 2 + r, y = 0.5 + (low ? 1 : -1) * (0.47 - h / 2);
   return {
-    rails: true, mat: { w: 0.22, h, y: 0.5 },
-    obstacles: [
-      ...[y, w.H - y].map((at) => ({ kind: 'straw', x: w.W / 2, y: at, r, len: w.W * 0.18 })),
-      ...column(w, y + r, w.H - y - r, ['cup']),
-    ],
+    rails: true, mat: { w: 0.24, h, y },
+    obstacles: [-1, 1].map((k) => ({ kind: 'straw', x: w.W / 2, y: w.H / 2 + k * off, r, len: w.W * 0.17 })),
   };
 }
 
@@ -208,9 +207,9 @@ export const LEVELS = [
     check: (c) => (c.railHits ? null : 'Use the wall'),
   },
   {
-    id: 'straws', name: 'Ricochet', goal: 'Rattle it down between wall and straw', need: 5,
-    scene: (w) => straws(w, 0.4, 3.2),
-    check: (c) => (c.railHits && c.railHits + c.clinks > 1 ? null : 'Use wall and straw'),
+    id: 'straws', name: 'Ricochet', goal: 'Bounce it through past the straws', need: 5,
+    scene: (w, n, to) => straws(w, to, 0.54, 3.6),
+    check: (c) => (c.railHits + c.clinks ? null : 'Give it a bounce'),
   },
   {
     id: 'plates', name: 'Smash through', goal: 'One hit cracks a plate, two break it', need: 4,
@@ -265,7 +264,7 @@ const TABLES = [
   (w, { hard, n, prev }) => spilling(w, n, prev, [slider(w, 'cup', w.H * 0.12, 1 + hard)]),
   plates,
   (w, { hard, to, mat, round }) => twoGaps(w, to, mat, w.R * (4.8 - hard), round ? wall : gate),
-  (w, { hard }) => straws(w, 0.42 - hard * 0.08, 3.3 - hard * 0.4),
+  (w, { hard, to }) => straws(w, to, 0.54 - hard * 0.12, 3.7 - hard * 0.4),
   (w, { hard, n, prev, round }) => spilling(w, n, prev, runaways(w, round ? 3 : 2, 0.8 + hard * 0.4, prev)),
   () => ({ napkin: true }),
   (w, { hard }) => ({ obstacles: twoSaucers(w, 0.9 + hard * 0.8) }),
